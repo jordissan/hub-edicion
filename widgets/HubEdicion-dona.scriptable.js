@@ -9,11 +9,16 @@
 // ║  ("Hub Edición · Barras"): misma nube, misma llave, mismo tema.    ║
 // ╠══════════════════════════════════════════════════════════════════╣
 // ║  Poner en el iPhone: mantén pulsada la pantalla → "+" →            ║
-// ║  Scriptable → Pequeño, Mediano o Grande → toca el widget →         ║
+// ║  Scriptable → Pequeño, Mediano, Grande o Extra grande → toca el    ║
+// ║  widget →                                                          ║
 // ║  Script: "Hub Edición · Donas".                                    ║
 // ║  Parameter (opcional): parte del nombre de una boda, p. ej.        ║
 // ║  "emilio" o "paula". Vacío = la boda en curso (la misma que    ║
 // ║  abre el dashboard).                                              ║
+// ║  Extra grande (Scriptable 1.8.2): la tarjeta completa del          ║
+// ║  dashboard: dona + fases arriba y, abajo, la lista de Etapas con   ║
+// ║  su estado, horas · $ · %. iPhone (iOS 27) = vertical; iPad = la   ║
+// ║  dona a la izquierda y las Etapas a la derecha.                    ║
 // ╚══════════════════════════════════════════════════════════════════╝
 
 // ── Configuración ────────────────────────────────────────────────────
@@ -24,18 +29,22 @@ const API  = HOST + "/api/edicion";       // el mismo payload que lee el dashboa
 const ACCESS_CLIENT_ID     = "PEGA_AQUI_EL_CLIENT_ID.access";
 const ACCESS_CLIENT_SECRET = "PEGA_AQUI_EL_CLIENT_SECRET";
 
+// Al correr el script DENTRO de Scriptable (no en el widget), qué tamaño enseñar:
+// "small" | "medium" | "large" | "extraLarge".
+const PREVIEW = "large";
+
 // ── Tema: claro/oscuro (lo voltea el script "Dark Mode") ──────────────
 // Identidad A · "Difusión": misma base, luz ambiente, grano y halos que el widget de barras;
 // colores por fase = los del dashboard (--f-prep, --f-teas, --sun-data, --violeta, --naranja).
 const DARK_MODE = false;
 const PALETTES = {
   dark:  { bg:"#050506", txt:"#f0eee9", mut:"#a6a6ae", dim:"#878791", title:"#a6a6ae", hair:"#232329",
-           track:"#d7d7f6", trackA:.1, warn:"#de6b45",   // pista = luz al 10 % ≈ #1a1a1e sobre el negro
+           track:"#d7d7f6", trackA:.1, warn:"#de6b45", chipDone:"#d9ed2f", chipNow:"#de6b45",   // pista = luz al 10 % ≈ #1a1a1e sobre el negro
            ph:{ prep:"#5aa3ec", teas:"#40d9c1", doc:"#d9ed2f", hl:"#685bc7", cam:"#de6b45" },
            amb:[["#d9ed2f",.17],["#685bc7",.2],["#de6b45",.09]], grain:.275, glow:.72,
            halo:{ r:6.6, peak:.155 } },
   light: { bg:"#f0eee9", txt:"#1a1b15", mut:"#585a56", dim:"#66666c", title:"#585a56", hair:"#000000", hairA:.056,
-           track:"#000000", trackA:.044, warn:"#d9642c",   // pista = tinta negra al 4,4 % ≈ #e6e4dd sobre el crema
+           track:"#000000", trackA:.044, warn:"#d9642c", chipDone:"#4f620c", chipNow:"#a83c16",   // pista = tinta negra al 4,4 % ≈ #e6e4dd sobre el crema
            ph:{ prep:"#3b82d6", teas:"#0e9683", doc:"#799100", hl:"#685bc7", cam:"#d9642c" },
            amb:[["#58700f",.26],["#685bc7",.12],["#e0713a",0]], grain:.225, glow:.3,
            halo:{ r:6.6, peak:.155 } },
@@ -77,7 +86,16 @@ function phaseOf(s) {
 const PHASE_ORDER = ["prep", "teas", "doc", "hl", "cam"];
 const PH_NM = { prep:"Preparación", teas:"Teaser", doc:"Documental", hl:"Highlights / Short film", cam:"Cambios" };
 const PH_SHORT = { ...PH_NM, hl:"HL / SF" };
-const PRICE_DEFAULT = 13000;                      // si una boda no tiene "Total" en Notion
+const PRICE_DEFAULT = 13000;
+// nombres cortos de etapa (los mismos que shortName() del dashboard)
+const shortName = n => (n || "").trim()
+  .replace(/Importaci[oó]n y [Oo]rganizaci[oó]n/, "Importación")
+  .replace(/Separaci[oó]n por [Ee]scenas/, "Separación")
+  .replace(/Correcci[oó]n de [Cc]olor y [Ff]inalizaci[oó]n/i, "Color y final.")
+  .replace(/Color y [Ff]inalizaci[oó]n/, "Color y final.")
+  .replace(/Edici[oó]n Musical/i, "Ed. Musical")
+  .replace(/Selecci[oó]n de [Mm]aterial/, "Sel. material")
+  .replace(/Selecci[oó]n [Mm]usical/, "Sel. musical");                      // si una boda no tiene "Total" en Notion
 
 // bodas que ya salieron del tablero: se rearman desde su "ghost" del archivo (como el dashboard)
 function fromArchive(P) {
@@ -126,7 +144,12 @@ function model(w) {
   const pend = st.some(s => isCorr(s) && s.estado !== "done");
   if (sum.cam > 0) fases.push({ k:"cam", h:round1(sum.cam), pct:Math.round(sum.cam / gt * 100) });
   else if (pend) fases.push({ k:"cam", h:null, pct:null, espera:true });
-  return { nm:(w.name || "").trim(), total, price, etapas, fases, live:inProgress(w) };
+  // checklist de Etapas (extra grande): todas, con su estado, agrupadas por fase y en el orden de Notion
+  const checklist = st.map((s, i) => ({ nm:shortName(s.etapa), h:(s.hours || 0) > 0 ? round1(s.hours) : null,
+      min:s.min || 0, f:phaseOf(s), estado:s.estado, i }))
+    .sort((a, b) => (PHASE_ORDER.indexOf(a.f) - PHASE_ORDER.indexOf(b.f)) || (a.i - b.i));
+  const work = st.filter(s => !isCorr(s)), nDone = work.filter(s => s.estado === "done").length;
+  return { nm:(w.name || "").trim(), total, price, etapas, fases, live:inProgress(w), checklist, nDone, nStages:work.length };
 }
 
 // ── Formatos (iguales al dashboard) ──────────────────────────────────
@@ -159,6 +182,7 @@ async function load() {
     if (d && !d.error && d.weddings) {
       // solo lo que la dona necesita (la memoria queda chica)
       const keep = s => ({ etapa:s.etapa, fase:s.fase, estado:s.estado, isCorrections:s.isCorrections, hours:s.hours,
+                           min:(s.sessionLog || []).reduce((a, x) => a + (x.min || 0), 0),   // < 0,1 h se ve en min
                            sessionLog:(s.sessionLog || []).map(x => ({ inicio:x.inicio })) });
       const slim = { generatedAt:d.generatedAt, archive:d.archive || [],
         weddings:d.weddings.map(w => ({ name:w.name, status:w.status, price:w.price, projectStart:w.projectStart,
@@ -241,7 +265,8 @@ function drawLegend(ctx, p, x, y, w, rowH, fs, short) {
     const xP = x + w - pctW, xM = xP - gapC - mxW, xH = xM - gapC - hW;
     const nm = F.espera ? "Cambios · en espera" : (short ? PH_SHORT[F.k] : PH_NM[F.k]);
     text(ctx, nm, x + 12, ty, (F.espera ? x + w : xH) - x - 12, tH, Font.regularMonospacedSystemFont(fs), col(_P.mut), "left");
-    if (F.h != null) {
+    if (F.h === 0) text(ctx, "—", xH, ty, hW, tH, Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");   // fase sin empezar
+    else if (F.h != null) {
       text(ctx, fmtDur(F.h), xH, ty, hW, tH, Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");
       text(ctx, fmtMXN(p.price * F.h / p.total), xM, ty, mxW, tH, Font.boldMonospacedSystemFont(fs), col(_P.txt), "right");
       text(ctx, F.pct + "%", xP, ty, pctW, tH, Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");
@@ -260,9 +285,68 @@ function drawStamp(ctx, d, x, y, w, align) {
   text(ctx, "GUARDADO" + (stampOf(d) ? " · " + stampOf(d) : ""), x, y, w, 12, Font.boldMonospacedSystemFont(8), col(_P.warn), align);
 }
 
+// Etapas (como la tarjeta del dashboard): avance arriba y, por fase, cada etapa con su estado,
+// horas · $ · %. Si no caben, se pliegan primero las fases completas (solo su renglón de fase).
+const ESTADO = { done:["done", "COMPLETADO"], live:["now", "EN CURSO"], wait:["wait", "PENDIENTE"] };
+function drawEtapas(ctx, p, x, y, w, h) {
+  text(ctx, "ETAPAS", x, y, 90, 13, Font.boldMonospacedSystemFont(9.5), col(_P.title), "left");
+  text(ctx, `${p.nDone}/${p.nStages} ETAPAS`, x + 90, y + 0.5, w - 90, 13, Font.regularMonospacedSystemFont(8.5), col(_P.dim), "right");
+  const by = y + 19;                                       // barra de avance (lo hecho en lima)
+  ctx.setFillColor(col(_P.track, _P.trackA * 2)); fillRound(ctx, x, by, w, 3, 1.5);
+  if (p.nDone) { ctx.setFillColor(col(_P.ph.doc)); fillRound(ctx, x, by, Math.max(3, w * p.nDone / p.nStages), 3, 1.5); }
+  const top = by + 9, avail = y + h - top;
+  const groups = [];
+  for (const e of p.checklist) { let g = groups[groups.length - 1]; if (!g || g.f !== e.f) groups.push(g = { f:e.f, items:[] }); g.items.push(e); }
+  groups.forEach(g => { g.done = g.items.filter(e => e.estado === "done").length;
+    g.h = g.items.reduce((a, e) => a + (e.h || 0), 0); g.open = true; g.live = g.items.some(e => e.estado === "live"); });
+  const MIN = 15.5, rows = () => groups.reduce((a, g) => a + 1 + (g.open ? g.items.length : 0), 0);
+  for (const g of groups) { if (rows() * MIN <= avail) break; if (g.done === g.items.length) g.open = false; }
+  for (const g of groups) { if (rows() * MIN <= avail) break; if (!g.live) g.open = false; }
+  const rowH = Math.min(21, avail / rows()), fs = rowH >= 18 ? 9 : 8;
+  const pctW = fs * 2.6, mxW = fs * 4.8, hW = fs * 4.1, gapC = fs * 0.5, cfs = fs - 1.5, chipW = cfs * 0.62 * 10 + 10;
+  const xP = x + w - pctW, xM = xP - gapC - mxW, xH = xM - gapC - hW, xC = xH - gapC - chipW;
+  let ry = top;
+  groups.forEach((g, gi) => {
+    const cy = ry + rowH / 2, tH = fs + 5, ty = cy - tH / 2;
+    glowDot(ctx, x + 3.5, cy, 3.2, col(_P.ph[g.f]));
+    text(ctx, PH_SHORT[g.f].toUpperCase(), x + 12, ty, xC - x - 12, tH, Font.boldMonospacedSystemFont(fs), col(_P.txt), "left");
+    text(ctx, `${g.done}/${g.items.length} · ${g.h ? fmtDur(g.h) : "—"}`, xC, ty, x + w - xC, tH,
+         Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");
+    ry += rowH;
+    if (g.open) g.items.forEach(e => {
+      const cy = ry + rowH / 2, ty = cy - tH / 2;
+      let [cls, lbl] = ESTADO[e.estado] || ESTADO.wait;
+      if (e.f === "cam" && cls === "wait") { cls = "now"; lbl = "EN ESPERA"; }
+      const wait = e.estado !== "done" && e.estado !== "live" && !(e.f === "cam");
+      dot(ctx, x + 14, cy, 2.2, col(_P.ph[e.f], wait ? .45 : 1));
+      text(ctx, e.nm, x + 22, ty, xC - x - 26, tH, Font.regularMonospacedSystemFont(fs), col(wait ? _P.dim : _P.mut), "left");
+      const cc = cls === "done" ? _P.chipDone : cls === "now" ? _P.chipNow : _P.dim, chH = cfs + 6;
+      ctx.setFillColor(col(cc, cls === "done" ? .1 : .12)); fillRound(ctx, xC, cy - chH / 2, chipW, chH, chH / 2);
+      text(ctx, lbl, xC, cy - (cfs + 4) / 2, chipW, cfs + 4, Font.boldMonospacedSystemFont(cfs), col(cc), "center");
+      const hTx = e.h != null ? fmtDur(e.h) : (e.min ? Math.round(e.min) + " min" : "—");
+      text(ctx, hTx, xH, ty, hW, tH, Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");
+      text(ctx, e.h ? fmtMXN(p.price * e.h / p.total) : "—", xM, ty, mxW, tH, Font.boldMonospacedSystemFont(fs), col(e.h ? _P.txt : _P.dim), "right");
+      if (e.h) text(ctx, Math.round(e.h / p.total * 100) + "%", xP, ty, pctW, tH, Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");
+      ry += rowH;
+    });
+    if (gi < groups.length - 1) { ctx.setFillColor(col(_P.hair, _P.hairA)); ctx.fillRect(new Rect(x, ry - 0.5, w, 0.5)); }
+  });
+}
+
+// Tamaño del lienzo por familia. Extra grande: en iPhone (iOS 27) es vertical, 4 × 6 íconos
+// (≈ 1,6 veces más alto que ancho); en iPad, horizontal (≈ 2,1 : 1). La imagen se ajusta sin
+// recortar, así que si el alto real difiere un poco solo queda un margen.
+const XL_WIDE = Device.isPad();
+function sizeOf(fam) {
+  if (fam === "small") return [158, 158];
+  if (fam === "medium") return [360, 170];
+  if (fam === "extraLarge") return XL_WIDE ? [720, 338] : [360, 580];
+  return [360, 376];
+}
+
 function drawWidget(d, p, fam) {
   const ctx = new DrawContext();
-  const W = fam === "small" ? 158 : 360, H = fam === "small" ? 158 : fam === "large" ? 376 : 170;
+  const [W, H] = sizeOf(fam);
   ctx.size = new Size(W, H); ctx.opaque = false; ctx.respectScreenScale = true;
 
   if (fam === "small") {                           // solo la dona con el total
@@ -278,6 +362,31 @@ function drawWidget(d, p, fam) {
     const lx = x0 + D + 18, rowH = 21, n = p.fases.length, ly = cy - n * rowH / 2;
     drawLegend(ctx, p, lx, ly, x1 - lx, rowH, 8.5, true);
     drawStamp(ctx, d, lx, H - 20, x1 - lx, "right");
+  } else if (fam === "extraLarge" && !XL_WIDE) {   // extra grande vertical: dona + fases arriba, Etapas abajo
+    const x0 = 16, x1 = W - 16;
+    drawHeader(ctx, p, x0, x1, 14);
+    const D = 136, cx = x0 + D / 2, cy = 38 + D / 2;
+    drawDonut(ctx, p, cx, cy, D);
+    drawCenter(ctx, p, cx, cy, D, "invertido");
+    const lx = x0 + D + 16, rowH = 23, n = p.fases.length, ly = cy - n * rowH / 2;
+    drawLegend(ctx, p, lx, ly, x1 - lx, rowH, 8.5, true);
+    const ey = 38 + D + 22;
+    ctx.setFillColor(col(_P.hair, _P.hairA)); ctx.fillRect(new Rect(x0, ey - 11, x1 - x0, 0.5));
+    drawEtapas(ctx, p, x0, ey, x1 - x0, H - 22 - ey);
+    drawStamp(ctx, d, x0, H - 18, x1 - x0, "right");
+  } else if (fam === "extraLarge") {               // extra grande en iPad: como el dashboard, lado a lado
+    const x0 = 18, x1 = W - 18, mid = 352;
+    drawHeader(ctx, p, x0, x1, 14);
+    const rowH = 22, top = 36, bottom = H - 20, n = p.fases.length;
+    const D = Math.min(176, bottom - top - 12 - n * rowH);
+    const block = D + 12 + n * rowH, y0 = top + (bottom - top - block) / 2;
+    const cx = (x0 + mid - 16) / 2, cy = y0 + D / 2;
+    drawDonut(ctx, p, cx, cy, D);
+    drawCenter(ctx, p, cx, cy, D, "tiempo exacto invertido");
+    drawLegend(ctx, p, x0, y0 + D + 12, mid - 16 - x0, rowH, 9.5, false);
+    ctx.setFillColor(col(_P.hair, _P.hairA)); ctx.fillRect(new Rect(mid, top + 4, 0.5, bottom - top - 8));
+    drawEtapas(ctx, p, mid + 16, top + 2, x1 - mid - 16, bottom - top - 2);
+    drawStamp(ctx, d, x0, H - 18, x1 - x0, "right");
   } else {                                         // grande: dona + lista completa
     const x0 = 18, x1 = W - 18;
     drawHeader(ctx, p, x0, x1, 14);
@@ -317,6 +426,7 @@ function drawBackground(W, H) {
   ctx.setFillColor(new Color("#ffffff", DARK_MODE ? 0.07 : 0.6)); ctx.fillRect(new Rect(0, 0, W, 1));
   return ctx.getImage();
 }
+function fillRound(ctx, x, y, w, h, r) { const p = new Path(); p.addRoundedRect(new Rect(x, y, w, h), r, r); ctx.addPath(p); ctx.fillPath(); }
 function dot(ctx, cx, cy, r, color) { ctx.setFillColor(color); ctx.fillEllipse(new Rect(cx - r, cy - r, r * 2, r * 2)); }
 function glowDot(ctx, cx, cy, r, color) {
   for (let k = 3; k >= 1; k--) dot(ctx, cx, cy, r + k * 1.2, new Color(color.hex ? "#" + color.hex : color, 0.07 * _P.glow * color.alpha));
@@ -348,7 +458,7 @@ function noticeWidget(title, line1, line2) {
 }
 
 // ── Main ─────────────────────────────────────────────────────────────
-const fam = config.widgetFamily || "large";
+const fam = config.widgetFamily || PREVIEW;
 const param = (args.widgetParameter || "").trim();
 const data = await load();
 let widget;
@@ -364,7 +474,7 @@ if (!data) {
     widget = new ListWidget();
     widget.setPadding(0, 0, 0, 0);
     widget.url = HOST;                              // tocar = abre el dashboard
-    const W = fam === "small" ? 158 : 360, H = fam === "small" ? 158 : fam === "large" ? 376 : 170;
+    const [W, H] = sizeOf(fam);
     widget.backgroundColor = new Color(_P.bg);
     widget.backgroundImage = drawBackground(W, H);
     if (fam === "small") nativeCenter(widget, p, drawWidget(data, p, fam));
@@ -380,5 +490,6 @@ widget.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
 if (config.runsInWidget) Script.setWidget(widget);
 else if (fam === "small") await widget.presentSmall();
 else if (fam === "medium") await widget.presentMedium();
+else if (fam === "extraLarge" && typeof widget.presentExtraLarge === "function") await widget.presentExtraLarge();
 else await widget.presentLarge();
 Script.complete();

@@ -1,6 +1,9 @@
 // ─────────────────────────────────────────
-//  TOGGLE TEMA GLOBAL — Scriptable
-//  Carátula en pantalla de inicio + toggle al abrir.
+//  TOGGLE TEMA GLOBAL — Scriptable · con botones (29-nov-2026)
+//  Scriptable 1.8.1+: el selector DARK | LIGHT son botones reales del widget
+//  (stack.setAction → el script corre en segundo plano con args.widgetAction.id).
+//  Se cambia el tema sin abrir Atajos ni Scriptable. Tocar fuera de los botones sigue
+//  abriendo el atajo «Tema widget» como antes.
 //  Voltea `const DARK_MODE = true/false` en TODOS los widgets de la lista,
 //  dejándolos siempre en el MISMO modo.
 //  Desde un ATAJO (12-nov-2026): acción de Scriptable «Run Script» con parámetro
@@ -38,6 +41,30 @@ for (const name of WIDGETS) {
 // Parámetro del atajo (texto). Sin atajo → null.
 const fromShortcut = config.runsWithSiri || args.shortcutParameter !== undefined && args.shortcutParameter !== null
 const param = String(args.shortcutParameter ?? "").trim().toLowerCase()
+
+
+// Escribe `const DARK_MODE = <target>` en todos los widgets. Devuelve los que no se pudieron.
+async function applyMode(target) {
+  const missing = []
+  for (const name of WIDGETS) {
+    const p = pathOf(name)
+    if (!fm.fileExists(p)) { missing.push(name); continue }
+    await fm.downloadFileFromiCloud(p)
+    const code = fm.readString(p)
+    if (RE.test(code)) fm.writeString(p, code.replace(RE, `const DARK_MODE = ${target}`))
+    else missing.push(`${name} (sin flag)`)
+  }
+
+  return missing
+}
+
+// Botón del widget (Scriptable 1.8.1+): "oscuro" | "claro"
+const actionID = args.widgetAction?.id || null
+if (actionID === "oscuro" || actionID === "claro") {
+  const target = actionID === "oscuro"
+  if (target !== isDark) await applyMode(target)
+  isDark = target
+}
 
 // ─────────────────────────────────────────
 //  MODO WIDGET → carátula
@@ -87,25 +114,37 @@ if (config.runsInWidget) {
   const txt = (s, x, y, w, h, f, c, al) => { ctx.setFont(f); ctx.setTextColor(new Color(c))
     if (al === "center") ctx.setTextAlignedCenter(); else ctx.setTextAlignedLeft(); ctx.drawTextInRect(s, new Rect(x, y, w, h)) }
   txt(isDark ? "DARK MODE" : "LIGHT MODE", 16, 60, W - 32, 14, Font.boldMonospacedSystemFont(11), P.txt, "left")
-  txt("Toca para cambiar todos", 16, 76, W - 32, 14, Font.lightSystemFont(11), P.mut, "left")
-
-  // selector OSCURO | CLARO (como .fseg del dashboard): el activo va relleno
-  const sy = H - 16 - 26, sw = W - 32, half = (sw - 6) / 2
-  const seg = new Path(); seg.addRoundedRect(new Rect(16, sy, sw, 26), 13, 13)
-  ctx.addPath(seg); ctx.setFillColor(new Color(P.glass[0], P.glass[1])); ctx.fillPath()
-  ctx.addPath(seg); ctx.setStrokeColor(new Color(P.hair)); ctx.setLineWidth(1); ctx.strokePath()
-  const onX = isDark ? 19 : 19 + half + 0
-  const on = new Path(); on.addRoundedRect(new Rect(onX, sy + 3, half, 20), 10, 10)
-  if (isDark) for (let k = 4; k >= 1; k--) { const e = k * 1.2, g = new Path(); g.addRoundedRect(new Rect(onX - e, sy + 3 - e, half + 2 * e, 20 + 2 * e), 10 + e, 10 + e)
-    ctx.addPath(g); ctx.setFillColor(new Color(P.onBg, .05 * P.glow * .7)); ctx.fillPath() }
-  ctx.addPath(on); ctx.setFillColor(new Color(P.onBg)); ctx.fillPath()
-  txt("DARK", 19, sy + 8, half, 12, Font.boldMonospacedSystemFont(8.5), isDark ? P.onTx : P.dim, "center")
-  txt("LIGHT", 19 + half, sy + 8, half, 12, Font.boldMonospacedSystemFont(8.5), isDark ? P.dim : P.onTx, "center")
+  txt("Elige el modo de todos", 16, 76, W - 32, 14, Font.lightSystemFont(11), P.mut, "left")
 
   const w = new ListWidget()
   w.backgroundColor = new Color(P.bg)
   w.backgroundImage = ctx.getImage()
-  w.url = TAP_URL
+  w.url = TAP_URL                       // tocar fuera de los botones: como antes
+  w.setPadding(0, 16, 16, 16)
+  w.addSpacer()
+
+  // selector DARK | LIGHT (como .fseg del dashboard): cada mitad es un botón
+  const seg = w.addStack()
+  seg.size = new Size(0, 26)
+  seg.setPadding(3, 3, 3, 3)
+  seg.cornerRadius = 13
+  seg.backgroundColor = new Color(P.glass[0], P.glass[1])
+  seg.borderColor = new Color(P.hair); seg.borderWidth = 1
+  seg.centerAlignContent()
+  for (const [label, id, on] of [["DARK", "oscuro", isDark], ["LIGHT", "claro", !isDark]]) {
+    const b = seg.addStack()
+    b.size = new Size(0, 20)
+    b.cornerRadius = 10
+    b.centerAlignContent()
+    b.backgroundColor = on ? new Color(P.onBg) : new Color(P.bg, 0.01)   // casi transparente pero tocable
+    b.addSpacer()
+    const t = b.addText(label)
+    t.font = Font.boldMonospacedSystemFont(8.5)
+    t.textColor = new Color(on ? P.onTx : P.dim)
+    b.addSpacer()
+    b.setAction(on ? `Ya está en ${label}` : `Cambiar todos a ${label}`, { id })
+  }
+
   Script.setWidget(w)
   Script.complete()
 
@@ -118,15 +157,7 @@ if (config.runsInWidget) {
                : /^(claro|light|d[ií]a)/.test(param) ? false
                : !isDark
 
-  const missing = []
-  for (const name of WIDGETS) {
-    const p = pathOf(name)
-    if (!fm.fileExists(p)) { missing.push(name); continue }
-    await fm.downloadFileFromiCloud(p)
-    const code = fm.readString(p)
-    if (RE.test(code)) fm.writeString(p, code.replace(RE, `const DARK_MODE = ${target}`))
-    else missing.push(`${name} (sin flag)`)
-  }
+  const missing = await applyMode(target)
 
   // Desde un atajo: sin ventanas (en segundo plano no se pueden mostrar); se devuelve el modo final.
   if (fromShortcut) {

@@ -114,6 +114,12 @@ cada 30 min en la nube.
   regresa al inicio (`TAP_URL`; el atajo debe llamarse exactamente «Tema widget»). Respaldo: `docs/historico/Dark Mode.icloud.pre-tema-widget.2026-11-18.js`.
   Desde el 3-nov-2026 cambia al tocarlo, sin pedir confirmación ni mostrar «Listo»; solo avisa si algún
   widget de la lista no se encontró o no tiene el flag. Respaldo: `docs/historico/Dark Mode.icloud.pre-sin-confirmacion.2026-11-03.js`.
+  **Botones reales (29-nov-2026, Scriptable 1.8.1+):** el selector DARK | LIGHT ya no es dibujo: son stacks con
+  `setAction("etiqueta", { id: "oscuro" | "claro" })`. Al tocarlos, Scriptable corre el script en segundo plano con
+  `args.widgetAction.id`, fija ese modo en todos los widgets y redibuja, sin abrir Atajos ni Scriptable (probado por Jordi).
+  Tocar fuera de los botones hace lo que diga la opción «When Interacting» del widget (Jordi usa Run Script = alternar).
+  La API no está documentada en la web; se sacó del ejemplo «Espresso Brewer» de la galería.
+  Respaldo: `docs/historico/Dark Mode.icloud.pre-interactivo.2026-11-29.js`.
 
 ---
 
@@ -164,6 +170,12 @@ misma llave que el de barras; la copia del repo trae los textos de ejemplo `PEGA
 - **Tamaños:** pequeño = solo la dona con el total · mediano = título + boda, dona a la izquierda y leyenda
   (HL / SF abreviado) a la derecha · grande = dona grande + lista completa; la dona crece o se encoge según
   cuántas fases haya (3 → 212 pt, 5 → 171 pt).
+- **Extra grande (29-nov-2026, Scriptable 1.8.2, `extraLarge`):** la tarjeta completa del dashboard. iPhone
+  (iOS 27, 4 × 6, vertical; lienzo 360 × 580 supuesto, se ajusta sin recortar): dona + fases arriba y, abajo,
+  **Etapas** agrupadas por fase con estado (COMPLETADO / EN CURSO / PENDIENTE / EN ESPERA), horas · $ · %, y
+  barra de avance. iPad (`Device.isPad()`, 720 × 338): dona a la izquierda y Etapas a la derecha. Si no caben,
+  se pliegan primero las fases completas. Para verlo dentro de Scriptable: `PREVIEW = "extraLarge"`.
+  El de barras no tiene versión extra grande (7 barras no llenan una página: usa el mediano).
 - **Dibujo:** igual que el de barras, todo en una imagen de `DrawContext` sobre lienzo transparente; la base
   va en `widget.backgroundColor` (modo vidrio). La dona usa la geometría del SVG (R 140, trazo 18, hueco 30,
   desde las 12, en el orden de Notion) y cada segmento es una figura rellena con puntas redondas; el halo
