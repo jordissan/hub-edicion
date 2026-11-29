@@ -44,7 +44,6 @@ solo en `cloud/` y se editan ahí.
 | `*.shortcut` (atajos firmados) | Se regeneran con `make-atajo.py` / `make-shortcuts.py`, y la firma lleva un identificador de la cuenta de Apple. |
 | `docs/propuestas/trazo/patch_trazo.py` | Fue un parche de una sola vez y ya está aplicado. |
 | `icon-*.png`, `manifest.json` de la raíz | Ya están en el repo, son los mismos. |
-| `.retirado/` | Piezas del sync GitHub → Mac que se apagó el 27-nov-2026 (se borra tras unos días sin problemas). |
 
 ## Migrar a otra máquina
 

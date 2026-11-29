@@ -730,7 +730,7 @@ Un archivo nuevo que deba subir se añade a esa lista.
 aquí, y `./sync-cloud.sh --publicar` lo lleva a GitHub (y de ahí a Cloudflare). GitHub solo recibe.
 Del 21 al 27-nov hubo un sync al revés (GitHub → Mac: `--traer`, el LaunchAgent
 `com.jordi.hub-edicion.sync` y un hook `SessionStart`) para trabajar desde sesiones en la nube; se
-retiró y sus piezas quedaron en `.retirado/`. Lo que quedó de esa etapa es un **freno**: antes de
+retiró y sus piezas se borraron el 28-nov (P6). Lo que quedó de esa etapa es un **freno**: antes de
 copiar, `sync-cloud.sh` pone `cloud/` al día con GitHub (solo fast-forward) y, si GitHub trae
 cambios de un archivo que nace en la Mac y no salió de aquí, se detiene en lugar de pisarlo
 (`--forzar` lo pisa). Además, `cloud/.git/hooks/pre-push` corre `privacidad.py revisar cloud`
