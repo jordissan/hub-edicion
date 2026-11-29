@@ -31,13 +31,45 @@ PORT = int(os.environ.get("DASHBOARD_PORT", "4599"))
 NOTION_VERSION = "2022-06-28"
 HERE = os.path.dirname(os.path.abspath(__file__))
 
-# DB raíz "Trabajo" (de aquí se descubren las bodas activas).
-TRABAJO_DB_ID = "4cf5fe0b-16f7-4b8c-ae52-4116766307a4"
-# Respaldo: si la consulta a la DB raíz falla, se usan estas bodas conocidas.
-FALLBACK_WEDDING_PAGES = [
-    "3687eb0c-bb92-8159-8fe8-e316e229eabf",  # boda 1
-    "34a7eb0c-bb92-8198-b42f-f5fd765ac0d8",  # boda 2
-]
+# IDs de Notion y precio por defecto: NO van en el código (el repo es público). Salen de
+# .hub-config.json junto a este script (solo en la Mac, no va a git) o de variables de entorno,
+# que mandan sobre el archivo (en GitHub Actions son secretos del repo):
+#   HUB_TRABAJO_DB_ID       DB raíz "Trabajo" (de aquí se descubren las bodas activas)
+#   HUB_FALLBACK_PAGES      respaldo si la consulta a la DB raíz falla: páginas de boda conocidas,
+#                           separadas por comas
+#   HUB_PRICE_DEFAULT       precio (MXN) para la rentabilidad $/h si una boda no tiene "Total"
+# Formato del archivo: {"trabajo_db_id": "…", "fallback_pages": ["…"], "price_default": 0}
+HUB_CONFIG_FILE = os.environ.get("HUB_CONFIG_FILE") or os.path.join(HERE, ".hub-config.json")
+
+
+def _load_hub_config():
+    cfg = {}
+    if os.path.isfile(HUB_CONFIG_FILE):
+        try:
+            with open(HUB_CONFIG_FILE, "r", encoding="utf-8") as f:
+                cfg = json.load(f) or {}
+        except Exception as e:
+            sys.stderr.write("[aviso] .hub-config.json ilegible (%s)\n" % e)
+    env = os.environ.get
+    if env("HUB_TRABAJO_DB_ID", "").strip():
+        cfg["trabajo_db_id"] = env("HUB_TRABAJO_DB_ID").strip()
+    if env("HUB_FALLBACK_PAGES", "").strip():
+        cfg["fallback_pages"] = [p.strip() for p in env("HUB_FALLBACK_PAGES").split(",") if p.strip()]
+    if env("HUB_PRICE_DEFAULT", "").strip():
+        cfg["price_default"] = env("HUB_PRICE_DEFAULT").strip()
+    try:
+        cfg["price_default"] = float(cfg.get("price_default") or 0) or None
+    except (TypeError, ValueError):
+        cfg["price_default"] = None
+    return cfg
+
+
+_HUB_CONFIG = _load_hub_config()
+TRABAJO_DB_ID = (_HUB_CONFIG.get("trabajo_db_id") or "").strip()
+FALLBACK_WEDDING_PAGES = list(_HUB_CONFIG.get("fallback_pages") or [])
+PRICE_DEFAULT = _HUB_CONFIG.get("price_default")
+if not TRABAJO_DB_ID:
+    sys.stderr.write("[aviso] falta trabajo_db_id: ponlo en .hub-config.json o en HUB_TRABAJO_DB_ID\n")
 
 CACHE_TTL = 180  # segundos antes de refrescar EN SEGUNDO PLANO; el botón 🔄 fuerza
 CACHE_FILE = os.path.join(HERE, ".cache.json")
@@ -1278,6 +1310,7 @@ def build_data(prev_archive=None):
         "weddings": weddings,
         "projects": build_projects(),   # otros proyectos (no bodas): ver build_project
         "archive": archive,
+        "priceDefault": PRICE_DEFAULT,   # de .hub-config.json / HUB_PRICE_DEFAULT (no va en el código)
     }
 
 

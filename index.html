@@ -2018,7 +2018,7 @@ window.SNAPSHOT_DATA = {"generatedAt":"2026-11-09T22:13:42","today":"2026-11-09"
   const daysBetween = (a,b) => Math.round((ymd(b)-ymd(a))/86400000);
   const isoOf = d => d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); // fecha LOCAL
   const scenesOf = w => (w.stages||[]).reduce((a,s)=>a+((s.scenes||[]).length),0);
-  const PRICE_DEFAULT = 13000;                     // si una boda no tiene "Total" en Notion
+  let PRICE_DEFAULT = 0;                          // si una boda no tiene "Total" en Notion; llega en el payload (priceDefault), no va en el código
   const priceOf = w => w.price || PRICE_DEFAULT;
 
   const DN=['lun','mar','mié','jue','vie','sáb','dom'];
@@ -2026,6 +2026,7 @@ window.SNAPSHOT_DATA = {"generatedAt":"2026-11-09T22:13:42","today":"2026-11-09"
 
   // ---- deriveModel ---------------------------------------------------------
   function deriveModel(P){
+    if (+P.priceDefault > 0) PRICE_DEFAULT = +P.priceDefault;
     const weddings = P.weddings || [];
     const archive  = P.archive  || [];
     const today    = P.today || isoOf(new Date());   // local (toISOString daba UTC: de noche, mañana)

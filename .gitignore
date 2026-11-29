@@ -10,6 +10,7 @@ index.*.bak.html
 
 # ── Datos reales y secretos: viven SOLO en la Mac (ver docs/solo-en-la-mac.md) ──
 .privacidad.json
+.hub-config.json
 .notion-dashboard-token
 Token.js
 *.shortcut

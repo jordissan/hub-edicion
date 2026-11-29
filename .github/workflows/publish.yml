@@ -28,3 +28,7 @@ jobs:
           CF_API_TOKEN: ${{ secrets.CF_API_TOKEN }}
           CF_ACCOUNT_ID: ${{ secrets.CF_ACCOUNT_ID }}
           CF_KV_NAMESPACE_ID: ${{ secrets.CF_KV_NAMESPACE_ID }}
+          # IDs de Notion y precio por defecto: fuera del código (repo público), ver server.py
+          HUB_TRABAJO_DB_ID: ${{ secrets.HUB_TRABAJO_DB_ID }}
+          HUB_FALLBACK_PAGES: ${{ secrets.HUB_FALLBACK_PAGES }}
+          HUB_PRICE_DEFAULT: ${{ secrets.HUB_PRICE_DEFAULT }}

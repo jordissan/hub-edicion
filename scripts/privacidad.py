@@ -40,7 +40,7 @@ PLACEHOLDER = re.compile(r"^(PEGA|PON|TU_|YOUR|xxx|XXX|<)", re.I)
 TEXTO = {".md", ".html", ".js", ".py", ".swift", ".sh", ".plist", ".json", ".yml", ".yaml", ".txt",
          ".toml", ".command", ".css", ""}
 BINARIOS_OK = {"icon-180.png", "icon-192.png", "icon-512.png"}   # los únicos binarios que pueden subir
-IDS_PERMITIDOS = {"server.py"}   # tiene IDs de Notion desde antes (pendiente: moverlos a config)
+IDS_PERMITIDOS = set()   # ningún archivo puede llevar IDs (los de server.py viven en .hub-config.json)
 
 
 def _json(p, d):

@@ -677,7 +677,7 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
 
 ## 7. Plantilla de Notion que espera
 
-- DB raíz **Trabajo** (`TRABAJO_DB_ID`) con `Tipo = Boda`, `Status`, `Total`, fecha del proyecto.
+- DB raíz **Trabajo** (`TRABAJO_DB_ID`, sale de `.hub-config.json` o del secreto `HUB_TRABAJO_DB_ID`) con `Tipo = Boda`, `Status`, `Total`, fecha del proyecto.
 - En cada boda, sub-DB **"Tracking de Edición"**: etapas con `Etapa` (título), `Fase`
   (PREP/TEAS/DCT/HL/SF/CMB), `Estado` (⚪️/🔵/🟢), `Orden` (admite decimales), `Del → Al`.
 - En cada etapa: DB de **escenas** (título "Escena", `Estado (Select)` + fórmula `Estado`,
@@ -721,7 +721,8 @@ Al copiar, cambia los nombres reales por nombres de ejemplo y los montos en peso
 re-apunta los enlaces de los `.md`. Luego `privacidad.py revisar cloud` lee todo lo que git subiría.
 Si encuentra una llave real (las toma de la Mac: token de Notion, `.embed-secret`, Service Token de
 los widgets en iCloud), un correo, un ID de 32 hex o un UUID, un nombre real o un binario que no sea
-un icono, **no publica**. `server.py` tiene permiso para sus IDs de Notion de siempre.
+un icono, **no publica**. Ningún archivo tiene permiso para IDs: los de Notion y el precio por defecto
+viven en `.hub-config.json` (solo en la Mac) y, en Actions, en los secretos `HUB_*` (P4, 2026-11-28).
 Un nombre nuevo que se cuele se añade en `.privacidad.json` → `extra`. La lista exacta de lo que
 sube está en `ARCHIVOS` de `sync-cloud.sh`; lo que no sube y por qué, en `docs/solo-en-la-mac.md`.
 Un archivo nuevo que deba subir se añade a esa lista.

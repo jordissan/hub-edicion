@@ -36,6 +36,7 @@ solo en `cloud/` y se editan ahí.
 |---|---|
 | `.cache.json`, `.archive.json`, `.sprint-state.json`, `.outbox.json` | Son los datos reales de Notion y del sprint. |
 | `.embed-secret`, `~/.notion-dashboard-token`, `.privacidad.json` | Son llaves, y el mapa de nombres reales a nombres de ejemplo. |
+| `.hub-config.json` | IDs de Notion (DB Trabajo y bodas de respaldo) y precio por defecto. En Actions son los secretos `HUB_TRABAJO_DB_ID`, `HUB_FALLBACK_PAGES` y `HUB_PRICE_DEFAULT`. |
 | Llaves de los widgets (iCloud → Scriptable) | En el repo los scripts llevan `PEGA_AQUI_…`. La llave real solo está en el teléfono. |
 | `docs/reportes/` (reporte de bodas) | Está hecho de datos de clientes: nombres, precios y horas por boda. |
 | `docs/capturas/`, PNG/JPG de `docs/propuestas/` y el PDF de la auditoría | Casi la mitad de las capturas muestra parejas o montos reales. Además pesan ~100 MB, y la auditoría ya está en `.md`. |
@@ -51,6 +52,7 @@ solo en `cloud/` y se editan ahí.
    `scripts/` a la raíz de `~/HubEdicion`. Clona el repo dentro, como `cloud/`.
 2. Pon el token de Notion en `~/.notion-dashboard-token` (ver `docs/guia-de-uso.md`) y el
    secreto de `/embed` en `.embed-secret`. Es el mismo valor que `EMBED_SECRET` en Cloudflare Pages.
+   Copia `.hub-config.json` de la Mac vieja (o créalo: ver el encabezado de configuración de `server.py`).
 3. App del sprint: `mac/SprintFlotante/build.sh`. Atajos: `python3 mac/Siri/make-shortcuts.py`
    y `python3 widgets/atajo/make-atajo.py`.
 4. Servidor al arrancar: `scripts/com.jordi.hub-edicion.plist` → `~/Library/LaunchAgents/`.
