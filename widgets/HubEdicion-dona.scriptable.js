@@ -301,6 +301,9 @@ function drawWidget(d, p, fam) {
 function drawBackground(W, H) {
   const ctx = new DrawContext();
   ctx.size = new Size(W, H); ctx.opaque = false; ctx.respectScreenScale = false;
+  // Base opaca DENTRO de la imagen (28-nov): en el escritorio del Mac el sistema quita
+  // widget.backgroundColor y el widget quedaba transparente. La imagen de fondo sí se respeta.
+  ctx.setFillColor(new Color(_P.bg)); ctx.fillRect(new Rect(0, 0, W, H));
   const orbs = [[-0.08 * W, -0.55 * H, 1.15 * H], [W * 1.02, H * 0.55, 0.95 * H], [W * 0.42, H * 1.25, 0.8 * H]];
   orbs.forEach(([ox, oy, R], i) => {
     const [c, peak] = _P.amb[i], N = 26;

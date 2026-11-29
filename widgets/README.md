@@ -92,6 +92,12 @@ cada 30 min en la nube.
   - La geometría de las barras, las cifras y las etiquetas no cambian.
   - Capturas en `../docs/capturas/`: `widget-glow-oscuro-2026-11-03.jpg`, `widget-velo-glow-claro-2026-11-03.jpg` y `widget-transparente-2026-11-03.jpg`. El modo transparente es una simulación: blanco con opacidad según lo claro que sea cada píxel.
   - Respaldo de la copia de iCloud (claves sustituidas): `docs/historico/Hub de Edición.icloud.pre-velo-glow.2026-11-03.js`.
+- **Ajuste 28-nov (base opaca otra vez):** en el escritorio del Mac (widgets del iPhone, estilo a todo color)
+  el sistema quitaba `widget.backgroundColor` y Barras y Donas se veían transparentes, a diferencia de los
+  widgets vecinos. Ahora `drawBackground` pinta primero la base (`_P.bg`) opaca dentro de la imagen de fondo,
+  que el sistema sí respeta. Costo conocido: en el modo tintado/transparente (pantalla de inicio del iPhone en
+  «Transparente» o «Tintado», o el escritorio del Mac en monocromo) el tema claro vuelve a la placa lechosa del
+  3-nov; en oscuro la base casi negra se vuelve transparente en ese modo, como antes.
 - **`Dark Mode (global).js`** también lleva la identidad A: fondo con luz y grano, luna/sol con halo y un
   selector DARK | LIGHT como los del dashboard. La lógica que voltea los widgets no cambió.
 - **Actualizar en el iPhone:** Scriptable guarda sus scripts en iCloud

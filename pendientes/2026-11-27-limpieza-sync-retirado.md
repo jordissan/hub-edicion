@@ -15,3 +15,4 @@
 
 ## Registro
 - 2026-11-27: creado.
+- 2026-11-28: revisión previa desde Claude: LaunchAgent y hook siguen fuera (.claude/settings.json vacío), privacidad OK, pre-push instalado, copia en seco OK. Falta la publicación de prueba.
