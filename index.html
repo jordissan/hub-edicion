@@ -3532,7 +3532,7 @@ const Sprint=EMBED?{update(){}}:(function(){
         +(perm.length?` Notion rechazó ${perm.length===1?'uno':perm.length} (${esc(perm[0].err||'')}): se reintenta cada 15 min.`:''); }
     const t=obx.sent; if(t&&Date.now()-t.at<3600e3) return `✓ ${t.n===1?'Subido':'Subidos'} a Notion a las ${hhmm(t.at)} (${t.n} ${t.n===1?'envío':'envíos'} guardados sin internet).`;
     return ''; }
-  let targets=[], med=26, tipo='Edición', run=load(LS), tick=null, busy=false, note='', editing=false, refreshing=false;
+  let targets=[], med=26, tipo='Edición', edEsc=(load(LSD)||{}).edEsc||null, run=load(LS), tick=null, busy=false, note='', editing=false, refreshing=false;
   let mode=load(LSM)||{k:'med', custom:{focus:30, brk:5}};
   let cyc=load(LSC)||{n:1, at:0};
   if(Date.now()-(cyc.at||0)>3*3600e3 && !run && !load(LSB)) cyc={n:1, at:0};   // tras 3 h sin bloques, ciclo nuevo
@@ -3574,19 +3574,36 @@ const Sprint=EMBED?{update(){}}:(function(){
   const destLabel=d=>[d.etapa, d.escenaNm].filter(Boolean).join(' · ');
   function fillScenes(){
     const t=cur(); if(!t){ selE.hidden=true; return; }
-    const open=id=>t.scenes.some(sc=>sc.id===id && sc.estado!=='done');
     const d=load(LSD)||{}, remembered=d.escena;
     const grp=(lab,arr)=>arr.length?`<optgroup label="${lab}">${arr.map(sc=>`<option value="${sc.id}">${esc(sc.nm)}</option>`).join('')}</optgroup>`:'';
     selE.innerHTML=`<option value="">Sin escena</option>`
       +grp('En curso',t.scenes.filter(sc=>sc.estado==='live'))
       +grp('Por hacer',t.scenes.filter(sc=>sc.estado!=='live'&&sc.estado!=='done'))
       +grp('Terminadas',t.scenes.filter(sc=>sc.estado==='done'));
-    // propuesta: la recordada o la de tu última sesión si no está terminada; si no, la primera en curso; si no, la siguiente por hacer
+    // propuesta: ver proposeScene
     // "Sin escena" elegida a propósito en esta etapa ('' guardado, no null) se respeta
-    const want=d.db===t.db&&remembered==='' ? '' : [remembered,t.lastScene].find(id=>id&&open(id))
-      || (t.scenes.find(sc=>sc.estado==='live')||t.scenes.find(sc=>sc.estado==='wait')||{}).id;
+    let want=d.db===t.db&&remembered==='' ? '' : proposeScene(t,remembered);
+    // en Gestión, una etapa recién elegida sale «Sin escena»; la propuesta se guarda para cuando vuelvas a Edición
+    if(tipo==='Gestión'&&d.db!==t.db&&t.scenes.length){ edEsc=want?{db:t.db, escena:want}:null; want=''; }
     selE.value=want||''; selE.hidden=!t.scenes.length;
   }
+  // escena propuesta: la recordada o la de tu última sesión si no está terminada; si no, la primera en curso; si no, la siguiente por hacer
+  function proposeScene(t,remembered){
+    const open=id=>t.scenes.some(sc=>sc.id===id && sc.estado!=='done');
+    return [remembered,t.lastScene].find(id=>id&&open(id))
+      || (t.scenes.find(sc=>sc.estado==='live')||t.scenes.find(sc=>sc.estado==='wait')||{}).id; }
+  // cambiar Edición ↔ Gestión (botones, Tipo ▸ del reloj o ⌃⌥B): Gestión queda «Sin escena» y guarda la
+  // escena que había; al volver a Edición se restaura (si sigue abierta; si no, la propuesta normal).
+  // Una escena elegida a mano estando en Gestión se respeta.
+  function switchTipo(n){
+    const t=cur(), had=!selE.hidden&&t;
+    if(n==='Gestión'&&tipo!=='Gestión'&&had){
+      edEsc=selE.value?{db:t.db, escena:selE.value}:null; selE.value=''; }
+    else if(n!=='Gestión'&&tipo==='Gestión'&&had){
+      if(!selE.value){ const open=id=>t.scenes.some(sc=>sc.id===id && sc.estado!=='done');
+        selE.value=(edEsc&&edEsc.db===t.db&&open(edEsc.escena)?edEsc.escena:proposeScene(t,null))||''; }
+      edEsc=null; }
+    setTipo(n); remember(); }
   function fillTargets(){
     const multiWed=new Set(targets.map(t=>t.wed)).size>1, prev=selT.value||(load(LSD)||{}).db;
     const opt=t=>`<option value="${t.db}">${esc(t.etapa)}${multiWed?' · '+esc(t.wed):''}${t.corr&&t.ronda?' · ronda '+t.ronda:''}</option>`;
@@ -3596,7 +3613,7 @@ const Sprint=EMBED?{update(){}}:(function(){
     selT.value=targets.some(t=>t.db===prev)?prev:(targets[0]?targets[0].db:'');
     fillScenes();
   }
-  function remember(){ save(LSD,{db:selT.value, escena:selE.hidden?null:selE.value, tipo}); paintEnd(); if(MINI) tellNative(); }
+  function remember(){ save(LSD,{db:selT.value, escena:selE.hidden?null:selE.value, tipo, edEsc}); paintEnd(); if(MINI) tellNative(); }
   function setTipo(t){ tipo=t; seg.querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.t===t)); }
 
   // ---- aviso sonoro suave (se habilita con el primer toque: iOS lo exige) ----
@@ -3847,7 +3864,7 @@ const Sprint=EMBED?{update(){}}:(function(){
   [inF,inB].forEach(i=>{ i.addEventListener('input',paint); i.addEventListener('keydown',e=>{ if(e.key==='Enter'){ e.preventDefault(); applyEdit(); } if(e.key==='Escape'){ editing=false; paint(); } }); });
   selT.addEventListener('change',()=>{ fillScenes(); remember(); });
   selE.addEventListener('change',remember);
-  seg.addEventListener('click',e=>{ const b=e.target.closest('button'); if(b){ setTipo(b.dataset.t); remember(); } });
+  seg.addEventListener('click',e=>{ const b=e.target.closest('button'); if(b) switchTipo(b.dataset.t); });
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden) paint(); });   // al volver a la app
 
   // otro cliente cambió el sprint: releer todo de localStorage y repintar
@@ -3855,6 +3872,7 @@ const Sprint=EMBED?{update(){}}:(function(){
     run=load(LS); mode=load(LSM)||{k:'med', custom:{focus:30, brk:5}}; cyc=load(LSC)||{n:1, at:0};
     const d=load(LSD);
     if(d&&d.tipo) setTipo(d.tipo);
+    edEsc=(d&&d.edEsc)||null;
     if(run||load(LSB)) editing=false;
     refreshTargets(d&&d.db&&baseTargets.some(t=>t.db===d.db)?d.db:undefined);   // la escena la propone fillScenes (recordada si sigue abierta)
     note=''; paintModes(); startTick(); schedClose(); paint();
@@ -3901,13 +3919,13 @@ const Sprint=EMBED?{update(){}}:(function(){
       // Tipo ▸: como tocar Edición/Gestión (se guarda y se sincroniza; el bloque en marcha conserva el suyo)
       const tp=/^tipo:(.*)$/.exec(c);
       if(tp){ if(run) return 'running'; if(![...seg.querySelectorAll('button')].some(b=>b.dataset.t===tp[1])) return 'unknown';
-        setTipo(tp[1]); remember(); paint(); return 'ok'; }
+        switchTipo(tp[1]); paint(); return 'ok'; }
       // ⌃⌥B (atajo global de la app nativa): alterna Edición ↔ Gestión; mismas reglas que Tipo ▸ (no con un bloque en marcha).
       // Contesta 'ok:<tipo que quedó>' para que la app avise cuál es.
       if(c==='tipo-toggle'){ if(run) return 'running';
         const bs=[...seg.querySelectorAll('button')]; if(bs.length<2) return 'unknown';
         const n=bs[(Math.max(0,bs.findIndex(b=>b.dataset.t===tipo))+1)%bs.length].dataset.t;
-        setTipo(n); remember(); paint(); return 'ok:'+n; }
+        switchTipo(n); paint(); return 'ok:'+n; }
       const pk=/^(etapa|escena):(.*)$/.exec(c);
       if(pk){ if(run) return 'running';
         const sel=pk[1]==='etapa'?selT:selE, v=pk[2];

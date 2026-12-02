@@ -539,7 +539,12 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
   Etapa/Escena: reposo y descanso, nunca con bloque): `SprintCmd('tipo:<Edición|Gestión>')` =
   `setTipo` + `remember()` como tocar el botón de `#fTipo` (→ `scSprintDest.tipo` → sync); valor
   desconocido → `unknown`, con bloque `running`. El bloque en marcha conserva su `run.tipo`
-  (fijado en `startBlock`), por eso no se cambia a mitad. **Esquema** (chips en 2 columnas) solo en reposo (`pickModo` = sin bloque ni
+  (fijado en `startBlock`), por eso no se cambia a mitad. **Gestión sin escena** (2-dic-2026): los tres caminos
+  (botón de `#fTipo`, `tipo:` y `tipo-toggle`/⌃⌥B) pasan por `switchTipo`: al entrar a Gestión guarda la
+  escena elegida en `scSprintDest.edEsc` (`{db, escena}`, se sincroniza) y deja «Sin escena»; al volver a
+  Edición la restaura si sigue abierta en esa etapa (si no, `proposeScene`). Una escena elegida a mano
+  estando en Gestión se respeta. En Gestión, cambiar de etapa también sale «Sin escena» y la propuesta
+  queda en `edEsc`. **Esquema** (chips en 2 columnas) solo en reposo (`pickModo` = sin bloque ni
   descanso): `SprintCmd('modo:<k>')` = `setMode(k)` como el botón (reinicia el ciclo; `custom`
   usa `mode.custom` sin abrir Ajustar); con bloque `running`, en descanso `break`. Genérico en
   `main.swift` (`PICKS`, `can`, `pickKinds`, `choose`). Prueba sin pantalla:
