@@ -175,6 +175,8 @@ misma llave que el de barras; la copia del repo trae los textos de ejemplo `PEGA
   **Etapas** agrupadas por fase con estado (COMPLETADO / EN CURSO / PENDIENTE / EN ESPERA), horas · $ · %, y
   barra de avance. iPad (`Device.isPad()`, 720 × 338): dona a la izquierda y Etapas a la derecha. Si no caben,
   se pliegan primero las fases completas. Para verlo dentro de Scriptable: `PREVIEW = "extraLarge"`.
+  1-dic: iOS 27 le pasa al iPhone `extraLargePortrait` (no `extraLarge`), y caía al diseño grande. Ahora todo
+  `extraLarge*` cuenta; `extraLarge` a secas (iPad, escritorio del Mac) va horizontal. Parameter `xl` lo fuerza.
   El de barras no tiene versión extra grande (7 barras no llenan una página: usa el mediano).
 - **Dibujo:** igual que el de barras, todo en una imagen de `DrawContext` sobre lienzo transparente; la base
   va en `widget.backgroundColor` (modo vidrio). La dona usa la geometría del SVG (R 140, trazo 18, hueco 30,

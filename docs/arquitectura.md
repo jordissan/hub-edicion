@@ -497,7 +497,10 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
   la prueba `DUMP_MENU`. Se refresca con `PopModel.bump()` (cada segundo con el popover abierto y tras
   cada cambio). **Cierre:** `behavior = .applicationDefined`; lo cierran un clic fuera (monitores
   global y local de `mouseDown`, salvo en el propio reloj o en la lista), Esc (monitor local de
-  teclado), otra app al frente (`didResignActive`) o *Abrir dashboard*. Al abrir, la app se activa
+  teclado), otra app al frente (`didResignActive`) o *Abrir dashboard*. **Anclaje:** si el reloj
+  cambia de ancho con el popover abierto (p. ej. «Ahora no» quita «¿Iniciar?»), la ventanita del
+  status item avisa `didMove`/`didResize` y `reanchorPopover()` vuelve a llamar `show(relativeTo:)`,
+  que solo lo mueve bajo el icono (la lista de al lado es ventana hija y lo sigue). Al abrir, la app se activa
   (para que Esc llegue) y al cerrar vuelve al frente la que estaba (`prevApp`). Elegir **no** lo
   cierra. Las
   acciones **no se reimplementan**: `callAsyncJavaScript` → `window.SprintCmd(c)` en la página

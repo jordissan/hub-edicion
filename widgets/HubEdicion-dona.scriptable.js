@@ -336,11 +336,15 @@ function drawEtapas(ctx, p, x, y, w, h) {
 // Tamaño del lienzo por familia. Extra grande: en iPhone (iOS 27) es vertical, 4 × 6 íconos
 // (≈ 1,6 veces más alto que ancho); en iPad, horizontal (≈ 2,1 : 1). La imagen se ajusta sin
 // recortar, así que si el alto real difiere un poco solo queda un margen.
-const XL_WIDE = Device.isPad();
+// iOS 27 nombra el extra grande del iPhone «extraLargePortrait» (no «extraLarge»): todo lo que
+// empiece con «extraLarge» se trata igual. «extraLarge» a secas (iPad y escritorio del Mac) es
+// horizontal; «extraLargePortrait» (iPhone) o forzado con «xl», vertical (salvo en iPad).
+const isXL = f => /^extralarge/i.test(f || "");
+const XL_WIDE = config.widgetFamily === "extraLarge" || (Device.isPad() && !/portrait/i.test(config.widgetFamily || ""));
 function sizeOf(fam) {
   if (fam === "small") return [158, 158];
   if (fam === "medium") return [360, 170];
-  if (fam === "extraLarge") return XL_WIDE ? [720, 338] : [360, 580];
+  if (isXL(fam)) return XL_WIDE ? [720, 338] : [360, 580];
   return [360, 376];
 }
 
@@ -362,7 +366,7 @@ function drawWidget(d, p, fam) {
     const lx = x0 + D + 18, rowH = 21, n = p.fases.length, ly = cy - n * rowH / 2;
     drawLegend(ctx, p, lx, ly, x1 - lx, rowH, 8.5, true);
     drawStamp(ctx, d, lx, H - 20, x1 - lx, "right");
-  } else if (fam === "extraLarge" && !XL_WIDE) {   // extra grande vertical: dona + fases arriba, Etapas abajo
+  } else if (isXL(fam) && !XL_WIDE) {   // extra grande vertical: dona + fases arriba, Etapas abajo
     const x0 = 16, x1 = W - 16;
     drawHeader(ctx, p, x0, x1, 14);
     const D = 136, cx = x0 + D / 2, cy = 38 + D / 2;
@@ -374,7 +378,7 @@ function drawWidget(d, p, fam) {
     ctx.setFillColor(col(_P.hair, _P.hairA)); ctx.fillRect(new Rect(x0, ey - 11, x1 - x0, 0.5));
     drawEtapas(ctx, p, x0, ey, x1 - x0, H - 22 - ey);
     drawStamp(ctx, d, x0, H - 18, x1 - x0, "right");
-  } else if (fam === "extraLarge") {               // extra grande en iPad: como el dashboard, lado a lado
+  } else if (isXL(fam)) {               // extra grande en iPad: como el dashboard, lado a lado
     const x0 = 18, x1 = W - 18, mid = 352;
     drawHeader(ctx, p, x0, x1, 14);
     const rowH = 22, top = 36, bottom = H - 20, n = p.fases.length;
@@ -458,8 +462,13 @@ function noticeWidget(title, line1, line2) {
 }
 
 // ── Main ─────────────────────────────────────────────────────────────
-const fam = config.widgetFamily || PREVIEW;
-const param = (args.widgetParameter || "").trim();
+// Parameter «xl» (solo o con la boda: «xl emilio») fuerza el extra grande, por si el sistema
+// le pasa a Scriptable otro nombre de tamaño. Cualquier tamaño que no conozcamos = extra grande.
+const rawParam = (args.widgetParameter || "").trim();
+const forceXL = /(^|\s)xl(\s|$)/i.test(rawParam);
+const param = rawParam.replace(/(^|\s)xl(\s|$)/i, " ").trim();
+let fam = config.widgetFamily || PREVIEW;
+if (forceXL || !["small", "medium", "large"].includes(fam)) fam = isXL(fam) ? fam : "extraLarge";
 const data = await load();
 let widget;
 
@@ -490,6 +499,6 @@ widget.refreshAfterDate = new Date(Date.now() + 30 * 60 * 1000);
 if (config.runsInWidget) Script.setWidget(widget);
 else if (fam === "small") await widget.presentSmall();
 else if (fam === "medium") await widget.presentMedium();
-else if (fam === "extraLarge" && typeof widget.presentExtraLarge === "function") await widget.presentExtraLarge();
+else if (isXL(fam) && typeof widget.presentExtraLarge === "function") await widget.presentExtraLarge();
 else await widget.presentLarge();
 Script.complete();

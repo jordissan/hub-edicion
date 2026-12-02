@@ -1007,6 +1007,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     var prevApp: NSRunningApplication?   // la app que estaba al frente al abrir el popover (vuelve al cerrarlo)
     var popMonitors: [Any] = []          // clic fuera del popover → se cierra (solo mientras está abierto)
     var popObserver: NSObjectProtocol?   // otra app al frente → se cierra
+    var barObservers: [NSObjectProtocol] = []   // el reloj cambia de ancho (p. ej. «Ahora no» quita el texto) → el popover lo sigue
     var subPanel: SubPanel?              // la lista de Etapa / Escena al lado del popover
     var subClose: DispatchWorkItem?
     var subInside = false
@@ -1473,6 +1474,23 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }) { popMonitors.append(l) }
         popObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
                                                              object: nil, queue: .main) { [weak self] _ in self?.closePopover() }
+        // Si el reloj cambia de ancho con el popover abierto (al quitar «¿Iniciar?» con «Ahora no», al
+        // pasar de 9:59 a 10:00…), su ventanita en la barra se mueve: el popover se vuelve a anclar
+        // a donde quedó el icono, para que no se quede desfasado.
+        if let bw = b.window {
+            for n in [NSWindow.didMoveNotification, NSWindow.didResizeNotification] {
+                barObservers.append(NotificationCenter.default.addObserver(forName: n, object: bw, queue: .main) { [weak self] _ in
+                    self?.reanchorPopover()
+                })
+            }
+        }
+    }
+
+    /// Vuelve a colocar el popover bajo el icono (si ya está abierto, show solo lo mueve; la lista
+    /// de Etapa / Escena es ventana hija del popover y se mueve con él).
+    func reanchorPopover() {
+        guard popover.isShown, let b = item.button, b.window != nil else { return }
+        popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
     }
 
     func closePopover() { if popover.isShown { popover.performClose(nil) } }
@@ -1481,6 +1499,8 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         popMonitors.forEach(NSEvent.removeMonitor)
         popMonitors = []
         if let o = popObserver { NotificationCenter.default.removeObserver(o); popObserver = nil }
+        barObservers.forEach(NotificationCenter.default.removeObserver)
+        barObservers = []
         closeSub()
         item.button?.highlight(false)
         pickOverride = [:]
