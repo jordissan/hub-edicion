@@ -244,11 +244,14 @@ extension Color {
 /// Colores del Hub (index.html): crema sobre el material oscuro del popover y el amarillo «sun»
 /// como único acento (pestaña activa, botón principal, opción elegida, progreso del bloque).
 enum Pal {
-    static let txt = Color(hex: 0xf0eee9), mut = Color(hex: 0xa6a6ae), dim = Color(hex: 0x878791)
+    static let txt = Color(hex: 0xf0eee9), mut = Color(hex: 0xbdbdc5), dim = Color(hex: 0xa2a2ac)
     static let sun = Color(hex: 0xd9ed2f), sunHi = Color(hex: 0xe5f55e), ink = Color(hex: 0x15160a)
     static let naranja = Color(hex: 0xde6b45), violeta = Color(hex: 0x9a8fe3)
     static let card = Color.white.opacity(0.05), card2 = Color.white.opacity(0.08)
     static let card3 = Color.white.opacity(0.13), hair = Color.white.opacity(0.08)
+    /// Fondo del popover y de la lista lateral: oscuro casi sólido, para que el wallpaper o una
+    /// ventana blanca detrás no lo laven (el material translúcido / glass de macOS 26 sí lo hacía).
+    static let fondo = NSColor(srgbRed: 0x1c / 255, green: 0x1c / 255, blue: 0x1f / 255, alpha: 0.94)
 }
 
 final class PopModel: ObservableObject {
@@ -1457,6 +1460,7 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        solidifyPopover()
         b.highlight(true)
         // clic en otra app, en la ventana flotante o en otro icono de la barra → se cierra
         let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
@@ -1491,6 +1495,27 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
     func reanchorPopover() {
         guard popover.isShown, let b = item.button, b.window != nil else { return }
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
+        solidifyPopover()
+    }
+
+    /// Oscurece el fondo del popover (cuerpo y flecha) sin cambiar su forma. En macOS 26+ el marco
+    /// del popover (NSPopoverFrame) lleva dentro un NSGlassEffectView que dibuja el vidrio con la
+    /// silueta completa: se le pone un tinte oscuro casi opaco. En macOS anteriores el marco es un
+    /// NSVisualEffectView: material HUD (el más oscuro) siempre activo.
+    func solidifyPopover() {
+        guard let frame = popover.contentViewController?.view.superview else { return }
+        var tinted = false
+        if #available(macOS 26.0, *) {
+            func walk(_ v: NSView) {
+                if let g = v as? NSGlassEffectView { g.tintColor = Pal.fondo; tinted = true }
+                v.subviews.forEach(walk)
+            }
+            walk(frame)
+        }
+        if !tinted, let fx = frame as? NSVisualEffectView {
+            fx.material = .hudWindow
+            fx.state = .active
+        }
     }
 
     func closePopover() { if popover.isShown { popover.performClose(nil) } }
@@ -1588,6 +1613,15 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         mask.capInsets = NSEdgeInsets(top: r, left: r, bottom: r, right: r)
         mask.resizingMode = .stretch
         fx.maskImage = mask
+        // tinte oscuro encima del material (mismas esquinas) para que coincida con el popover
+        let tint = NSView(frame: fx.bounds)
+        tint.wantsLayer = true
+        tint.layer?.backgroundColor = Pal.fondo.cgColor
+        tint.layer?.cornerRadius = r
+        tint.layer?.cornerCurve = .continuous
+        tint.layer?.masksToBounds = true
+        tint.autoresizingMask = [.width, .height]
+        fx.addSubview(tint)
         let host = FirstMouseHost(rootView: SubList(m: model, app: self))
         host.frame = fx.bounds
         host.autoresizingMask = [.width, .height]
@@ -1681,6 +1715,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
             a.append(PopAction(title: s.cycle > 1 ? "Empezar bloque \(s.cycle)" : "Iniciar sprint", cmd: "start",
                                icon: "play.fill", key: hk?.label() ?? "", kind: .primary))
             finStage()
+        }
+        // «Actualizar desde Notion»: relee solo la boda del destino elegido (la página pide
+        // /api/data?boda=) para ver al momento lo que cambiaste en Notion. No con un bloque en marcha.
+        if s.run == nil {
+            a.append(pick["refreshing"] as? Bool == true
+                     ? PopAction(title: "Actualizando desde Notion…", cmd: "", icon: "arrow.clockwise")
+                     : PopAction(title: "Actualizar desde Notion", cmd: "refresh", icon: "arrow.clockwise"))
         }
         return a
     }

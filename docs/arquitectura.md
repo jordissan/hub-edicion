@@ -109,7 +109,7 @@ stageProgress, stageHours, scene}, weddings[{name, icon, progress, done, live, w
 |---|---|
 | `notion()` | Cliente HTTP: **throttle** 0,40 s entre peticiones (Notion ≈ 3 req/s) + **backoff** ante 429/5xx (6 intentos: 2-4-8-16-30 s, respeta `Retry-After`). Una extracción ≈ 200 peticiones ≈ 2 min. |
 | `discover_wedding_pages()` | Páginas `Tipo = Boda` de la DB "Trabajo". Deja fuera las **finalizadas sin sesiones en 45 días** (`RECENT_DONE_DAYS`; la actividad sale de `lastActivity`/`lastEnd` del archivo previo o del fin de *Fecha*, y solo a falta de ambos de `last_edited_time`, para que una edición masiva en Notion no las regrese al tablero; "finalizada" = `DONE_STATUSES`, comparado en Python para que renombrar la opción en Notion no rompa la consulta). Si la consulta falla → `FALLBACK_WEDDING_PAGES` y `degraded: true`. |
-| `build_wedding()` | Busca la sub-DB "Tracking de Edición" → etapas → dentro de cada etapa, sub-DBs de **escenas** (título "Escena…") y de **sesiones**. Sin tracking: DB "Sesiones" directa = etapa "Correcciones". Parsea por **tipo** de propiedad y sin acentos (conviven "Sesión"/"Sesion"). |
+| `build_wedding()` | Busca la sub-DB "Tracking de Edición" → etapas → dentro de cada etapa, sub-DBs de **escenas** (título "Escena…") y de **sesiones**. **Música (DCT)** (o «Selección musical (DCT)») nunca lleva escenas (`_etapa_sin_escenas`, 2-dic-2026): se trabaja como Setup, solo sesiones Edición/Gestión y *Finalizar la etapa*; su tabla «Selección musical» (columna «Momento») es la lista de canciones que lee musicar, y se ignora aunque una boda vieja aún diga «Escena». Sin tracking: DB "Sesiones" directa = etapa "Correcciones". Parsea por **tipo** de propiedad y sin acentos (conviven "Sesión"/"Sesion"). |
 | `discover_project_pages()` / `build_project()` | **Otros proyectos** (`Tipo = Proyecto`): sin terminar, o finalizados con *Fecha* en ≤45 días (los ~50 viejos ni se abren). De su página solo se leen las DBs con Inicio y Fin (Sesiones); "Total" y "Panel de Control" se ignoran. Sin DB de Sesiones → no sale. Van en `projects`, **aparte de `weddings`**: el front los suma solo a Hoy/Tu ritmo (`sess`), al sprint y a la tarjeta Otros proyectos; `_all_sessions` (widgets) también. |
 | `total_db_ok()` | Antes de ligar una sesión a la fila Edición/Gestión, comprueba que la DB "Tiempo total" tenga una relación de vuelta a ESA tabla de Sesiones. Una tabla Sesiones copiada de otra boda conserva su columna Total apuntando a la boda original (pasó con el primer proyecto freelance, copiado de la etapa Cambios de una boda). Igual en `functions/api/session.js` (`totalDbOk`). |
 | `is_session_log_db()` | Una DB es de sesiones solo si tiene fechas **Inicio y Fin**. ⚠️ "Tiempo total" también titula su columna "Sesión". |
@@ -122,6 +122,12 @@ stageProgress, stageHours, scene}, weddings[{name, icon, progress, done, live, w
 **Caché local:** stale-while-revalidate de 3 min (`CACHE_TTL`) en memoria + `.cache.json`.
 Un **candado** (`_build_lock`) garantiza una sola extracción a la vez: el ↻ o un registro que
 llega durante una extracción en curso espera su resultado en vez de lanzar otra.
+**Una sola boda o etapa** (2-dic-2026): `GET /api/data?boda=<pageId>[&etapa=<stageId>]` → `refresh_item()`
+relee solo esa etapa (`build_stage`, ~10 peticiones) o la boda (`build_wedding`, ~10 por etapa) o el
+proyecto (`build_project`, que ahora lleva `id`) y la cambia dentro del caché (`_apply_item`: orden y
+`merge_archive` como `build_data`; `generatedAt` nuevo, `at` igual). Solo IDs que ya están en el tablero.
+No espera a la extracción completa: lo refrescado se guarda en `_patches` y `_do_build` lo vuelve a
+aplicar sobre su resultado si llegó durante ella. Si falla, el caché no cambia.
 
 ## 4. El dashboard (`index.html`)
 
@@ -520,7 +526,10 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
   cerrar el popover. Elegir marca ya la opción (`pickOverride`, se descarta si la página no la
   acepta o al llegar su `state`). Elegir = `SprintCmd('etapa:<db>'|'escena:<id>')`: pone el valor en el
   `<select>` y dispara `change` (mismo `fillScenes`/`remember` → `scSprintDest` → sync); con
-  bloque devuelve `running`. **Proyecto** (25-nov-2026, PR #11): fila arriba de Etapa, con las
+  bloque devuelve `running`. **Actualizar desde Notion** (2-dic-2026): botón de la pestaña Sprint sin
+  bloque en marcha → `SprintCmd('refresh')` → `loadLive(false, {boda: wid, etapa: stageId})` (`/api/data?boda=&etapa=`:
+  solo la etapa elegida; un proyecto, entero; espera si hay otra carga). El `state` lleva `refreshing` (título «Actualizando…»).
+  **Proyecto** (25-nov-2026, PR #11): fila arriba de Etapa, con las
   mismas reglas y la misma lista al pasar el cursor. Etapa solo lista las del proyecto elegido, con
   su nombre corto. Por defecto el proyecto es el de la etapa elegida; al cambiarlo se elige su
   primera etapa (la última trabajada si hay una en curso; si no, la siguiente por empezar). Con un

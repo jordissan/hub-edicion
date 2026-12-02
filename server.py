@@ -432,6 +432,14 @@ def read_session_db(sb_id):
     return log, total_h, nsess
 
 
+def _etapa_sin_escenas(etapa, fase):
+    """Etapas que se trabajan sin escenas aunque tengan tabla con columna «Escena»:
+    Música (DCT) / Selección musical (DCT). No toca «Musicalización» ni Música (TEAS/HL/SF)."""
+    e = _sinacento(etapa or "")
+    musica = e.startswith("musica (") or e.startswith("seleccion musical")
+    return musica and ("dct" in e or _sinacento(fase or "") == "dct")
+
+
 def build_wedding(page):
     props = page.get("properties", {})
     name = p_title(props, "Nombre") or title_any(props)
@@ -486,67 +494,78 @@ def build_wedding(page):
         return wedding
 
     for st in query_db(tracking_db):
-        sp = st.get("properties", {})
-        s_start, s_end = first_date(sp)
-        s_etapa = p_title(sp, "Etapa") or title_any(sp)
-        stage = {
-            "id": st["id"],      # página de la etapa (el sprint la pasa a 🔵 si estaba ⚪️)
-            "etapa": s_etapa,
-            "fase": p_select(sp, "Fase"),
-            "estado": norm_estado(p_select(sp, "Estado")),
-            "orden": p_orden(sp),
-            "start": s_start, "end": s_end,
-            # "Cambios"/"Correcciones" se trackean pero NO cuentan como tiempo de edición
-            # (dependen de terceros: el estudio). OJO: "correcciones" plural ≠
-            # "Corrección de Color y Finalización" (etapa normal de edición, singular).
-            "isCorrections": ("cambios" in s_etapa.lower()) or ("correcciones" in s_etapa.lower()),
-            "scenes": [], "hours": None, "sessions": 0, "sessionLog": [],
-            "sessionDb": None,   # DB "Sesiones" de la etapa (el sprint registra aquí)
-        }
-        total_h = 0.0
-        nsess = 0
-        # Sub-DBs dentro de la etapa: "Escena" -> escenas · "Sesion" -> horas efectivas
-        for sb in iter_child_databases(st["id"]):
-            sb_id = sb["id"]
-            sb_title = sb["child_database"].get("title", "")
-            try:
-                title_prop = db_title_prop(sb_id)
-            except Exception:
-                # Notion niega el acceso a algunas sub-DBs huérfanas ("Untitled", sin
-                # data sources). Antes se saltaba la sub-DB entera, así que si una DB
-                # de Sesiones real fallara se perderían sus horas EN SILENCIO. Ahora
-                # caemos al nombre del bloque, igual que la rama de solo-correcciones.
-                title_prop = None
-            if _sinacento(title_prop).startswith("escena"):
-                day = parse_day(sb_title)
-                for sc in query_db(sb_id):
-                    scp = sc.get("properties", {})
-                    c_start, c_end = first_date(scp)
-                    stage["scenes"].append({
-                        "id": sc["id"],
-                        "escena": p_title(scp, "Escena") or title_any(scp),
-                        "estado": norm_estado(p_select(scp, "Estado")),
-                        "orden": p_orden(scp),
-                        "cancion": p_rich(scp, "Cancion", "Canción"),
-                        # Preboda (13-nov): las escenas «Civil (Pre)», «Sesión (Pre)»… llevan la
-                        # columna Día = Preboda; cuentan como el Día 1 (boda de 2 días).
-                        # Tornaboda (22-nov): «Sesión (Tor)», «Comida (Tor)»… llevan Día = Tornaboda;
-                        # son el día después de la boda → "Día 3" (suma un día más).
-                        "dia": _dia_extra(p_select(scp, "Día") or p_select(scp, "Dia")) or day,
-                        "start": c_start, "end": c_end,
-                    })
-            elif _is_sesion(title_prop) or "sesion" in _sinacento(sb_title):
-                log, th, ns = read_session_db(sb_id)
-                stage["sessionLog"].extend(log); total_h += th; nsess += ns
-                if not stage["sessionDb"] and is_session_log_db(sb_id):
-                    stage["sessionDb"] = sb_id
-        if nsess:
-            stage["hours"] = round(total_h, 1)
-            stage["sessions"] = nsess
-        stage["scenes"].sort(key=lambda x: x["orden"])
-        wedding["stages"].append(stage)
+        wedding["stages"].append(build_stage(st))
     wedding["stages"].sort(key=lambda x: x["orden"])
     return wedding
+
+
+def build_stage(st):
+    """Una etapa (fila de «Tracking de Edición») con sus escenas y sesiones. La usa
+    build_wedding para cada etapa y refresh_item para releer solo la etapa del sprint."""
+    sp = st.get("properties", {})
+    s_start, s_end = first_date(sp)
+    s_etapa = p_title(sp, "Etapa") or title_any(sp)
+    stage = {
+        "id": st["id"],      # página de la etapa (el sprint la pasa a 🔵 si estaba ⚪️)
+        "etapa": s_etapa,
+        "fase": p_select(sp, "Fase"),
+        "estado": norm_estado(p_select(sp, "Estado")),
+        "orden": p_orden(sp),
+        "start": s_start, "end": s_end,
+        # "Cambios"/"Correcciones" se trackean pero NO cuentan como tiempo de edición
+        # (dependen de terceros: el estudio). OJO: "correcciones" plural ≠
+        # "Corrección de Color y Finalización" (etapa normal de edición, singular).
+        "isCorrections": ("cambios" in s_etapa.lower()) or ("correcciones" in s_etapa.lower()),
+        "scenes": [], "hours": None, "sessions": 0, "sessionLog": [],
+        "sessionDb": None,   # DB "Sesiones" de la etapa (el sprint registra aquí)
+    }
+    total_h = 0.0
+    nsess = 0
+    # 2-dic-2026: Música (DCT) ya no se registra por escenas (se musicaliza brincando
+    # entre escenas): solo sesiones y «Finalizar la etapa», como Setup. Su tabla
+    # «Selección musical» sigue (lista de canciones para musicar), pero nunca cuenta
+    # como escenas, aunque una boda vieja o una plantilla aún tenga la columna «Escena».
+    sin_escenas = _etapa_sin_escenas(s_etapa, stage["fase"])
+    # Sub-DBs dentro de la etapa: "Escena" -> escenas · "Sesion" -> horas efectivas
+    for sb in iter_child_databases(st["id"]):
+        sb_id = sb["id"]
+        sb_title = sb["child_database"].get("title", "")
+        try:
+            title_prop = db_title_prop(sb_id)
+        except Exception:
+            # Notion niega el acceso a algunas sub-DBs huérfanas ("Untitled", sin
+            # data sources). Antes se saltaba la sub-DB entera, así que si una DB
+            # de Sesiones real fallara se perderían sus horas EN SILENCIO. Ahora
+            # caemos al nombre del bloque, igual que la rama de solo-correcciones.
+            title_prop = None
+        if _sinacento(title_prop).startswith("escena") and not sin_escenas:
+            day = parse_day(sb_title)
+            for sc in query_db(sb_id):
+                scp = sc.get("properties", {})
+                c_start, c_end = first_date(scp)
+                stage["scenes"].append({
+                    "id": sc["id"],
+                    "escena": p_title(scp, "Escena") or title_any(scp),
+                    "estado": norm_estado(p_select(scp, "Estado")),
+                    "orden": p_orden(scp),
+                    "cancion": p_rich(scp, "Cancion", "Canción"),
+                    # Preboda (13-nov): las escenas «Civil (Pre)», «Sesión (Pre)»… llevan la
+                    # columna Día = Preboda; cuentan como el Día 1 (boda de 2 días).
+                    # Tornaboda (22-nov): «Sesión (Tor)», «Comida (Tor)»… llevan Día = Tornaboda;
+                    # son el día después de la boda → "Día 3" (suma un día más).
+                    "dia": _dia_extra(p_select(scp, "Día") or p_select(scp, "Dia")) or day,
+                    "start": c_start, "end": c_end,
+                })
+        elif _is_sesion(title_prop) or "sesion" in _sinacento(sb_title):
+            log, th, ns = read_session_db(sb_id)
+            stage["sessionLog"].extend(log); total_h += th; nsess += ns
+            if not stage["sessionDb"] and is_session_log_db(sb_id):
+                stage["sessionDb"] = sb_id
+    if nsess:
+        stage["hours"] = round(total_h, 1)
+        stage["sessions"] = nsess
+    stage["scenes"].sort(key=lambda x: x["orden"])
+    return stage
 
 
 # ── Registrar una sesión (sprint de enfoque) ─────────────────────────────────
@@ -971,6 +990,7 @@ def build_project(page):
     props = page.get("properties", {})
     ps, pe = first_date(props)
     proj = {
+        "id": page.get("id"),   # para «Actualizar desde Notion» de solo este proyecto (refresh_item)
         "name": p_title(props, "Proyecto") or title_any(props), "icon": page_icon(page),
         "client": p_select(props, "Cliente / Línea"),
         "status": p_select(props, "Status"),
@@ -1502,8 +1522,13 @@ def _do_build(wait=False):
                 pass
         return
     try:
+        t0 = time.time()
         data = build_data()
         with _lock:
+            for k, (kind, item, at) in list(_patches.items()):
+                if at > t0:           # refrescado a mano durante esta extracción: gana lo más nuevo
+                    data = _apply_item(data, kind, k, item)
+                _patches.pop(k, None)
             _cache["data"] = data
             _cache["at"] = time.time()
         _save_disk_cache()
@@ -1532,6 +1557,103 @@ def get_data(fresh=False):
     if age > CACHE_TTL:             # caché viejo → refrescar sin bloquear
         _refresh_in_background()
     return cached                   # respuesta instantánea
+
+
+# ── «Actualizar desde Notion» de UNA boda (o proyecto) ───────────────────────
+# El botón del popover del reloj (2-dic-2026): tras cambiar algo en Notion (una escena, una
+# etapa de la plantilla…) el sprint lo veía hasta la siguiente extracción completa (~200
+# peticiones, 1.5 min o más). Esto relee solo la boda elegida (~3-5 peticiones por etapa,
+# unos segundos) y la cambia dentro del caché; lo demás queda igual. Solo acepta IDs que ya
+# están en el tablero (no lee páginas cualquiera). Una boda nueva sigue necesitando ↻ completo.
+_PID_RE = re.compile(r"^[0-9a-f]{8}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{4}-?[0-9a-f]{12}$")
+
+
+def _norm_pid(s):
+    return (s or "").replace("-", "").lower()
+
+
+def _apply_item(data, kind, key, fresh):
+    """Copia del payload con el elemento `key` de data[kind] cambiado por `fresh` (None = quitarlo:
+    proyecto sin DB de Sesiones, como en build_projects). Mismo orden y archivo que build_data."""
+    new = dict(data)
+    items = [x for x in data.get(kind) or [] if _norm_pid(x.get("id")) != key]
+    if len(items) == len(data.get(kind) or []):
+        return data                   # ya no está (la extracción completa la quitó): no se agrega
+    if fresh:
+        items.append(fresh)
+    if kind == "weddings":            # activas primero (sort estable: el resto en su orden de Notion)
+        orden = {_norm_pid(x.get("id")): i for i, x in enumerate(data.get(kind) or [])}
+        items.sort(key=lambda w: (0 if any(s["estado"] == "live" for s in w["stages"]) else 1,
+                                  orden.get(_norm_pid(w.get("id")), 999)))
+        # una boda cerrada con horas actualiza su entrada del archivo (como merge_archive en
+        # build_data; el disco lo pone al día la siguiente extracción completa)
+        new["archive"] = merge_archive(data.get("archive") or [], [fresh])
+    new[kind] = items
+    now = datetime.datetime.now()
+    new["generatedAt"] = now.isoformat(timespec="seconds")   # el front repinta (no es "el mismo")
+    new["today"] = now.strftime("%Y-%m-%d")
+    return new
+
+
+# Lo refrescado a mano mientras corre una extracción completa (que tarda minutos) se vuelve a
+# aplicar sobre su resultado al terminar: si no, su escritura final regresaría la versión vieja.
+_patches = {}   # key → (kind, item, time.time())
+
+
+def refresh_item(pid, stage_id=None):
+    """Relee de Notion la boda (o el proyecto) con ese ID de página y devuelve el payload
+    completo con ella al día. Con stage_id relee SOLO esa etapa de la boda (~10 peticiones:
+    lo que usa el sprint; la boda entera son ~10 por etapa). No espera a una extracción
+    completa en curso (ver _patches). Si falla, el caché queda como estaba (lanza RuntimeError)."""
+    pid = (pid or "").strip().lower()
+    stage_id = (stage_id or "").strip().lower() or None
+    if not _PID_RE.match(pid) or (stage_id and not _PID_RE.match(stage_id)):
+        raise RuntimeError("ID de boda no válido.")
+    if _cache["data"] is None:
+        _do_build(wait=True)
+    with _lock:
+        data = _cache["data"]
+    if data is None:
+        raise RuntimeError("Sin datos todavía.")
+    key = _norm_pid(pid)
+    kind, old = None, None
+    for k in ("weddings", "projects"):
+        old = next((x for x in data.get(k) or [] if _norm_pid(x.get("id")) == key), None)
+        if old:
+            kind = k
+            break
+    if not kind:   # solo lo que ya está en el tablero: no se lee cualquier página
+        raise RuntimeError("Esa boda no está en el tablero: usa ↻ Actualizar del dashboard.")
+    if stage_id and kind == "weddings":
+        if not any(_norm_pid(x.get("id")) == _norm_pid(stage_id) for x in old.get("stages") or []):
+            raise RuntimeError("Esa etapa no está en la boda: actualiza la boda completa.")
+        page = notion("GET", "/pages/%s" % stage_id)
+        if page.get("archived") or page.get("in_trash"):
+            raise RuntimeError("La etapa está en la papelera de Notion.")
+        st = build_stage(page)
+    else:
+        page = notion("GET", "/pages/%s" % pid)
+        if page.get("archived") or page.get("in_trash"):
+            raise RuntimeError("La página está en la papelera de Notion.")
+        fresh = build_wedding(page) if kind == "weddings" else build_project(page)
+    with _lock:
+        cur = _cache["data"]
+        if stage_id and kind == "weddings":
+            # la etapa se pone sobre la boda TAL COMO ESTÁ AHORA en el caché (pudo cambiar mientras)
+            w = next((x for x in cur.get(kind) or [] if _norm_pid(x.get("id")) == key), None)
+            if w is None:
+                return cur
+            stages = [x for x in w.get("stages") or [] if _norm_pid(x.get("id")) != _norm_pid(stage_id)]
+            stages.append(st)
+            stages.sort(key=lambda x: x["orden"])
+            fresh = dict(w, stages=stages)
+        new = _apply_item(cur, kind, key, fresh)
+        _cache["data"] = new          # "at" no cambia: el resto sigue con su edad real
+        _patches[key] = (kind, fresh, time.time())
+    _save_disk_cache()
+    sys.stderr.write("[boda] %s · %s actualizada%s\n" % (time.strftime("%H:%M"),
+                     (fresh or {}).get("name") or pid[:8], " (una etapa)" if stage_id else ""))
+    return new
 
 
 # ── Refresco de la nube desde el Mac (cada 15 min) ───────────────────────────
@@ -2039,6 +2161,12 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         fresh = "fresh=1" in self.path
         if path == "/api/data":
+            from urllib.parse import urlparse, parse_qs
+            q = parse_qs(urlparse(self.path).query)
+            boda = (q.get("boda") or [""])[0]
+            if boda:                  # «Actualizar desde Notion» del sprint: solo esa boda (o esa etapa)
+                self._send_payload(lambda: refresh_item(boda, (q.get("etapa") or [""])[0]))
+                return
             self._send_payload(lambda: get_data(fresh=fresh))
             return
         if path == "/api/summary":
