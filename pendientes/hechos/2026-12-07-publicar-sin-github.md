@@ -1,6 +1,6 @@
 # P9 · Publicar lo pendiente del Hub mientras GitHub está suspendido
 
-- **Estado:** En curso (GitHub volvió el 15-dic; sale con la publicación de P10)
+- **Estado:** Hecho
 - **Dónde se ejecuta:** Mac (Terminal de Jordi) + panel de Cloudflare
 - **Creado:** 2026-12-07, desde la Mac
 - **Resumen:** desde el 2-dic la cuenta de GitHub está suspendida. Sin GitHub no hay `git push`
@@ -24,3 +24,4 @@
 - 2026-12-07: revisado. Cloudflare recuperado por correo; falta crear el token. GitHub sin respuesta a la apelación.
 - 2026-12-12: la parte de datos ya funciona: el archivo de llaves existía desde el 3-dic y la Mac publica al KV `hub` cada 15 min y tras cada sesión (el registro del 7-dic lo daba por faltante). Respaldo del repo en un `git bundle` con la rama `respaldo-2026-12-12`, que incluye lo no publicado. Queda el paso 2 (código), cuando vuelva GitHub.
 - 2026-12-18: GitHub volvió el 15-dic. El código sale en la misma publicación que P10; al publicar, este pendiente pasa a Hecho.
+- 2026-12-18: Hecho. Publicado en 1531dc2 junto con P10 (sesiones sin registrar, publicador directo a KV, arquitectura §10, `.gitignore`).

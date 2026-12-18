@@ -26,3 +26,4 @@ Decisión de Jordi (18-dic): **opción A** (quitar el workflow del todo, sin CI)
 
 ## Registro
 - 2026-12-18: creado. Pasos 1-5 hechos en la Mac, sin publicar.
+- 2026-12-18: pasos 1-7 y 9 hechos. Publicado 1531dc2; 7 secretos borrados; la Mac publicó en KV a las 13:20 con el server nuevo; Registro de Notion al día. Falta el paso 8 (rotar tokens, lo hace Jordi).
