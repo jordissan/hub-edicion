@@ -5,7 +5,7 @@
 // - Con la variable secreta NOTION_TOKEN (Pages → Settings → Variables and Secrets) escribe
 //   directo en Notion.
 // - Sin ella (o si Notion falla) la deja en cola en KV (edicion:pending:<id>) y el publicador
-//   de GitHub Actions la crea en su siguiente corrida (≤30 min). Nunca se pierde.
+//   de la Mac (publish.py) la crea en su siguiente publicación (≤15 min con la Mac encendida). Nunca se pierde.
 // Solo acepta DBs de Sesiones de etapas del tablero publicado (edicion:data).
 
 const NOTION = "https://api.notion.com/v1";

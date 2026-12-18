@@ -18,9 +18,9 @@
                        Notion (workspace "Trabajo")
                                    │  API (token de integración, lectura + escritura)
           ┌────────────────────────┴────────────────────────┐
-   LOCAL (Mac, backup/dev)                         NUBE (siempre encendida)
-   server.py · launchd · :4599                     GitHub Actions (aviso del Mac c/15 min
-     └─ c/15 min: gh workflow run ───────────▶        + cron */30 de respaldo, ver §10)
+   LOCAL (Mac, siempre encendida)                  NUBE (siempre encendida)
+   server.py · launchd · :4599                     Extractor en el Mac (c/15 min y tras
+     └─ c/15 min: corre cloud/publish.py ─────▶        cada sesión; sin GitHub, ver §10)
      GET  /api/data     payload completo             publish.py → importa server.py
      GET  /api/summary  resumen widgets                ├─ drain_pending(): cola de sprints → Notion
      POST /api/session  registra un sprint             ├─ build_data() / build_summary()
@@ -404,6 +404,13 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
   sin responder → queda pendiente en el dispositivo (`scSprintPend`, **lista**; reintentar /
   descartar), nunca se pierde; lo que falló por no llegar al server (`net:true`) se reenvía solo
   en cuanto `pull()` vuelve a contestar. **Sin internet, en el Mac, ni eso: ver §5.2.**
+- **Sesión atorada** (7-dic-2026; p. ej. un sprint olvidado de más de 8 h, que Notion rechaza): la
+  tarjeta y el aviso del popover muestran inicio → fin y duración, con **Ajustar hora de fin**
+  (eliges la hora real, mismo inicio, máx. 8 h; el día es el del inicio o el siguiente si queda antes;
+  `SprintCmd('pend-fin:<ms>')`) y **Descartar sesión** (`pend-drop`, no se registra nada). En ambos
+  casos la original se **archiva**, nunca se borra: `POST /api/session-archive` → `.sesiones-descartadas.json`
+  en el Mac (`{item,label,motivo:'descartada'|'ajustada',at}`; fuera de git); si el server no
+  responde, en `localStorage.scSprintPendArch` (últimas 100).
 - **Petición** `POST /api/session`: `{id, db, stageId, escena, inicio, fin, tipo, ronda}` con
   fechas ISO **con zona horaria**.
 - **Validación** (`validate_session` + `target_error`, igual en `session.js`): 1 min–8 h, tipo
@@ -714,16 +721,17 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
 2. Verifica con datos reales en <http://localhost:4599> (en Claude Code: configuración
    `hub-vivo` de `.claude/launch.json`).
 3. `./sync-cloud.sh` → revisa el diff → `./sync-cloud.sh --publicar "mensaje"`
-   (commit + `pull --rebase` + push; Pages despliega en 1-2 min; si cambió `server.py` republica
-   los datos).
-4. `publish.py`, `functions/`, el workflow, `pendientes/`, `CLAUDE.md` y el `README.md` del repo se
+   (commit + `pull --rebase` + push; Pages despliega en 1-2 min; si cambió `server.py` reinicia el
+   server local, que republica los datos solo).
+4. `publish.py`, `functions/`, `pendientes/`, `CLAUDE.md` y el `README.md` del repo se
    editan directamente en `cloud/` y salen con la misma publicación.
 5. Actualiza la documentación en la misma pasada si cambió comportamiento o datos.
 6. Para ver la versión nueva **del diseño** en el iPhone: **matar la PWA** desde el app switcher y
    reabrir (no hay service worker: es la caché de WebKit de la app). Los **datos** no lo necesitan:
    se refrescan solos al volver a primer plano.
 
-Datos a mano: `gh workflow run "Publicar dashboard" -R jordissan/hub-edicion`.
+Datos a mano: reinicia el server local (`launchctl kickstart -k gui/$(id -u)/com.jordi.hub-edicion`);
+publica en KV ~2 min después de arrancar. **Nunca con GitHub Actions** (ver §11).
 `sync-cloud.sh` también copia `fonts/` (las fuentes) a `cloud/fonts/`.
 
 **Todo el sistema en el repo (20-nov-2026).** Además del dashboard, `sync-cloud.sh` copia con
@@ -739,7 +747,8 @@ re-apunta los enlaces de los `.md`. Luego `privacidad.py revisar cloud` lee todo
 Si encuentra una llave real (las toma de la Mac: token de Notion, `.embed-secret`, Service Token de
 los widgets en iCloud), un correo, un ID de 32 hex o un UUID, un nombre real o un binario que no sea
 un icono, **no publica**. Ningún archivo tiene permiso para IDs: los de Notion y el precio por defecto
-viven en `.hub-config.json` (solo en la Mac) y, en Actions, en los secretos `HUB_*` (P4, 2026-11-28).
+viven en `.hub-config.json` (solo en la Mac) (P4, 2026-11-28; los secretos `HUB_*` de Actions se
+retiraron en dic-2026).
 Un nombre nuevo que se cuele se añade en `.privacidad.json` → `extra`. La lista exacta de lo que
 sube está en `ARCHIVOS` de `sync-cloud.sh`; lo que no sube y por qué, en `docs/solo-en-la-mac.md`.
 Un archivo nuevo que deba subir se añade a esa lista.
@@ -805,8 +814,7 @@ ante cualquier `git push`, aunque sea a mano: sin eso, nada sale del clon.
   canciones; conserva fechas, duraciones y etapas. Marca el payload con `"demo": true` y
   `sync-cloud.sh` se niega a copiar a `cloud/` un snapshot sin esa marca. **Ojo:** el historial de
   git anterior al 9-nov aún contiene el snapshot real de julio; borrarlo exigiría reescribir la
-  historia (force-push) o pasar el repo a privado (Actions dejaría de ser gratis: ~5 800 min/mes
-  con el aviso cada 15 min frente a los ~2 000 del plan Free).
+  historia (force-push) o pasar el repo a privado.
 - **Server local solo en este Mac** (9-nov-2026): escucha en `127.0.0.1` (antes `0.0.0.0`, visible
   para toda la Wi-Fi con CORS `*`). Pendiente menor: un sitio web abierto en el navegador del Mac
   aún podría hacer un POST a `localhost:4599` (lo frena la lista blanca de etapas, no el origen).
@@ -818,6 +826,13 @@ ante cualquier `git push`, aunque sea a mano: sin eso, nada sale del clon.
   descarta del archivo lo que ya está en el tablero por ID o nombre; y `/embed/data` + `embedSlice`
   aceptan los nombres viejos (`aka`), así una tarjeta pegada en Notion con el nombre anterior sigue
   viva. Las entradas existentes se migran solas en la primera extracción (`adopt_archive_ids`).
+- **El archivo histórico solo crece** (10-dic-2026): al publicar a Cloudflare desde el Mac
+  (`cloud/publish.py` con `~/.hub-cloudflare.env`), el archivo previo llegó vacío de KV y
+  `build_data(prev_archive=…)` guardó ese resultado encima del `.archive.json` local: el
+  Historial quedó con 3 bodas en la Mac y en la nube. Ahora `build_data` hace
+  `union_archive(KV, disco)`: lo que falte en uno se toma del otro, nunca se quita nada.
+  Las 5 bodas viejas se recuperaron del snapshot real de `docs/propuestas/reacomodo-tarjetas.html`
+  (7-nov); respaldos en `.archive.respaldo-2026-12-10.json` (las 2) y `.archive.recuperado-2026-12-10.json` (las 7).
 - **Escrituras atómicas** (9-nov-2026): `.cache.json`, `.archive.json` y `.sprint-state.json` se
   escriben a un temporal y se renombran (`_write_json_atomic`). Antes, un apagón a media escritura
   dejaba el archivo truncado y `load_archive()` lo leía como "sin historia" → se perdía el archivo local.
@@ -832,41 +847,66 @@ ante cualquier `git push`, aunque sea a mano: sin eso, nada sale del clon.
   (`SYNC_KEYS`). Hasta el 9-nov faltaban `scSprintClose` y `scSprintClosed`: el server las
   descartaba y el reloj del Mac nunca mostraba «Deshacer el cierre» ni el aviso de cierre fallido.
 
-## 10. Refresco de la nube y rendimiento de carga (nov-2026)
+## 10. Refresco de la nube y rendimiento de carga (nov-dic 2026)
 
-**Cada cuánto se actualiza la nube.** El cron `*/30` de `publish.yml` **no se cumple**: GitHub
-retrasa o descarta los `schedule` en horas de carga ("some queued jobs may be dropped", docs de
-GitHub). Medido sep-nov 2026: ~5 corridas/día, mediana **~4 h 15 min** entre corridas (máx. 10 h).
-Un `workflow_dispatch` sí arranca al momento, así que el **server local lo pide cada 15 min**
-(`start_cloud_ping` en `server.py`, con el `gh` ya autenticado del Mac; `/Users/jordi/bin/gh`):
-- si la última corrida (de cualquier tipo) empezó hace < 12 min, no pide otra → máx. ~4/h;
-- solo en el server del puerto 4599 (no en Actions, que no llama a `main()`, ni en copias de
-  prueba con otro `DASHBOARD_PORT`); se apaga con `HUB_CLOUD_PING=0`;
-- log en `/tmp/hub-edicion.err` (`[nube] HH:MM · pedida` / `error: …`);
+**Cómo se actualiza la nube (desde el 18-dic-2026).** El **server local** (launchd, puerto 4599)
+publica él mismo los datos en Cloudflare KV: corre `cloud/publish.py` (Notion → KV) en un proceso
+aparte con **este** `server.py` (runpy, para que use `.hub-config.json` y el token de Notion del Mac)
+y las llaves de `~/.hub-cloudflare.env` (fuera del repo, `chmod 600`, líneas `CF_API_TOKEN=…`,
+`CF_ACCOUNT_ID=…`, `CF_KV_NAMESPACE_ID=…`; token con permiso *Account › Workers KV Storage › Edit*).
+GitHub Actions **no participa** (ver §11).
+- cada 15 min (`start_cloud_ping`); si la última publicación fue hace < 12 min no repite; una a la vez;
+- **inmediato tras cada sesión o cierre** (`cloud_ping_soon`): `POST /api/session` y `/api/close`
+  publican 20 s después del último evento (agrupa sesión + cierre), sin el filtro de 12 min, con 3
+  reintentos si no hay red. Así el iPhone ve la sesión en ~3 min aunque luego se cierre la tapa;
+- `publish.py` también vacía la cola de la nube (`edicion:pending:*`, `edicion:pending-close:*`: lo
+  que el iPhone registró cuando Pages no pudo escribir en Notion);
+- solo en el server del puerto 4599 (no en copias de prueba con otro `DASHBOARD_PORT`); se apaga con
+  `HUB_CLOUD_PING=0` (todo) o `HUB_CLOUD_LOCAL=0` (solo la publicación);
+- log en `/tmp/hub-edicion.err`: `[nube] HH:MM · publicado desde el Mac · Publicado: …` o `error local: …`;
 - se mide con la hora del reloj y se revisa cada minuto (el `sleep` de macOS no cuenta el tiempo
-  dormido: antes, al abrir la tapa podía tardar hasta 15 min más); tras un error, reintento a los 3 min;
-- **aviso inmediato tras cada sesión o cierre** (`cloud_ping_soon`, 9-nov-2026): `POST /api/session`
-  y `/api/close` piden una corrida 20 s después del último evento (agrupa sesión + cierre), sin el
-  filtro de 12 min, con 3 reintentos si no hay red. Si ya hay una en marcha, GitHub deja la nueva en
-  cola (`concurrency: publicar`) y arranca al acabar. Así el iPhone ve la sesión en ~3 min aunque
-  luego se cierre la tapa (log `[nube] … (tras sesión)`). Pueden verse corridas «cancelled»: es
-  GitHub sustituyendo una en cola por otra más nueva, no un error;
-- con el Mac dormido o sin red no pasa nada: el cron de GitHub queda de respaldo.
+  dormido); tras un error, reintento a los 3 min;
+- si a `~/.hub-cloudflare.env` le falta algo, **no se publica** (log `error: faltan las llaves…`);
+  ya no hay camino de vuelta a GitHub;
+- **con el Mac dormido, apagado o sin red la nube no se refresca**: conserva los últimos datos buenos
+  y el iPhone los muestra con su sello de fecha. Lo que se registre desde el iPhone entra a Notion
+  por Pages (o a la cola de KV) y aparece en el dashboard en la siguiente publicación del Mac.
+- Si `publish.py` lee una extracción degradada (0 o 1 bodas), aborta sin tocar KV (`ABORTADO: …`).
 
-**Consumo (peor caso: 96 corridas/día) frente a los límites gratuitos:**
+Historia: hasta el 2-dic-2026 esto lo hacía GitHub Actions (`publish.yml`, cron `*/30` +
+`workflow_dispatch` que el server pedía cada 15 min con `gh`). Del 3 al 17-dic convivieron las dos
+vías (la del Mac si existía el archivo de llaves, si no GitHub). El 18-dic se quitaron el workflow,
+los pings a GitHub de `server.py` y `sync-cloud.sh` y los secretos del repo.
+
+**Estado al 12-dic-2026: «solo datos + respaldo» (decisión de Jordi; histórico, la suspensión
+terminó el 15-dic).** Mientras duró la suspensión:
+- **Datos:** salen por la vía de arriba. Permiso mínimo del token: *Account › Workers KV Storage ›
+  Edit*, limitado a la cuenta (no necesita Pages, DNS ni Workers). Escribe `edicion:data`,
+  `edicion:summary` y `edicion:archive` en el KV `hub`. Para comprobarlo sin pasar por Access: el
+  `generatedAt` y la `week` de `edicion:summary`.
+- **Código:** no se actualiza en la nube (Pages despliega desde GitHub). Sale con
+  `./sync-cloud.sh --publicar "mensaje"` cuando vuelva la cuenta.
+- **Respaldo del repo:** `git bundle create … --all` de `cloud/` en el Drive de Jordi, carpeta
+  Respaldos, con la fecha en el nombre. Para que incluya lo que aún no se publica sin tocar `main`:
+  se copia `cloud/` a una carpeta temporal con el remoto anulado, se corre ahí
+  `HUB_CLOUD_DIR=<copia> ./sync-cloud.sh` (limpia y revisa privacidad, sin push), se hace el commit en una
+  rama `respaldo-AAAA-MM-DD` y se trae a `cloud/` con `git fetch <copia> <rama>:<rama>`. No hacer ese
+  commit en `main`: con el árbol limpio, `--publicar` diría «Nada que publicar» y no haría push.
+  Restaurar: `git clone <archivo>.bundle hub-edicion`. Al publicar de nuevo, la rama se puede borrar.
+
+**Consumo (peor caso: 96 publicaciones/día) frente a los límites gratuitos:**
 
 | Recurso | Por corrida | Al día (96) | Límite gratuito |
 |---|---|---|---|
-| GitHub Actions | ~1 min 45 s (se factura redondeado a 2 min) | ~190 min | repo **público**: runners estándar gratis, sin tope ([docs](https://docs.github.com/en/billing/concepts/product-billing/github-actions)) |
 | Notion API | ~250 peticiones en ~100 s (2,5/s por el throttle) | ~24 000 | 3 peticiones/s de media por integración, sin cuota diaria ([docs](https://developers.notion.com/reference/request-limits)) |
 | Cloudflare KV escrituras | 3 (`data`, `summary`, `archive`) | 288 | 1 000/día ([docs](https://developers.cloudflare.com/kv/platform/limits/)) |
 | Cloudflare KV lecturas | ~2 + cola | ~200 + aperturas | 100 000/día |
 | Pages Functions | — | aperturas de la PWA | cuentan en las 100 000 peticiones/día del plan Free de Workers |
 
 No se puede mover la extracción a un Worker de Cloudflare gratis: admite 50 sub-peticiones por
-invocación y una extracción hace ~250. Alternativa si algún día se quiere refresco con la Mac
-apagada: un Worker con Cron Trigger (5 por cuenta en Free) que haga el `workflow_dispatch` con un
-token de GitHub de solo "Actions: write".
+invocación y una extracción hace ~250. Si algún día se quiere refresco con la Mac apagada, tiene que
+ser un servicio propio (p. ej. Workers de pago, o un Cron Trigger que reparta la extracción en
+varias invocaciones), **nunca** GitHub Actions.
 
 **Carga (medido en el Mac, servidor de prueba con la caché copiada, 5 aperturas c/u):**
 
@@ -883,3 +923,23 @@ tocaron: la nube no consulta Notion al abrir (lee KV precalculado), Cloudflare y
 y JSON, y paralelizar Notion no acelera nada (manda el límite de 3/s). Pendiente opcional: un
 service worker (abrir sin red), con el coste de que cada versión nueva se vea a la segunda apertura.
 
+## 11. Suspensión de GitHub (dic-2026) y regla de Actions
+
+- **2-dic-2026 ~18:00 (CDMX):** GitHub suspendió la cuenta `jordissan` sin decir el motivo.
+  Apelación el 3-dic, seguimiento el 11-dic. **15-dic:** quitaron la restricción.
+- **Motivo (correo de GitHub Developer Support, 16-dic):** repositorios que usan GitHub Actions solo
+  para interactuar con sitios de terceros o para cómputo general pueden violar los *GitHub
+  Additional Product Terms*. Aquí: `publish.yml` era un extractor Notion → Cloudflare con
+  `cron */30`, y el Mac lo disparaba con `gh workflow run` cada 15 min y tras cada sesión.
+  GitHub pide quitar esos workflows y sus credenciales, no tener jobs que se mantengan vivos ni
+  horarios frecuentes para consultar o publicar en otros sitios, y mover la automatización continua
+  a un servidor propio. **Otra falta puede ser bloqueo permanente.**
+- **Qué se hizo (18-dic):** se deshabilitó y luego se retiró `publish.yml`; `server.py` y
+  `sync-cloud.sh` ya no llaman a GitHub; se borraron los secretos del repo y se rotaron los tokens
+  de Notion y Cloudflare que estaban ahí. Los datos los publica solo el Mac (§10). Cloudflare Pages
+  sigue desplegando el código desde GitHub con su propia integración («Connect to Git»), que no es
+  Actions y está permitida.
+- **Regla:** GitHub Actions solo para CI/CD (construir, probar, desplegar código). Nada con
+  `schedule:` que lea o escriba en Notion, Cloudflare u otras APIs; nada que dispare workflows de
+  forma repetida; ningún secreto de servicios externos en el repo para ese fin. Antes de agregar o
+  cambiar cualquier archivo en `.github/workflows/`, preguntarle a Jordi.

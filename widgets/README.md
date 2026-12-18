@@ -40,8 +40,8 @@ curl -s http://localhost:4599/api/summary | python3 -m json.tool
    **Mediano** (recomendado) o **Pequeño**.
 5. Toca el widget recién puesto → **Script: Hub Edición · Barras**.
 
-Funciona desde **cualquier lugar** (la Mac puede estar apagada); los datos se renuevan
-cada 30 min en la nube.
+Funciona desde **cualquier lugar** (la Mac puede estar apagada); los datos de la nube los
+publica la Mac cada 15 min y tras cada sesión (con la Mac apagada, muestra los últimos).
 
 - **Mediano:** la gráfica completa (título + leyenda + 7 barras con horas y línea
   de meta), dibujada con `DrawContext`.

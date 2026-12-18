@@ -6,7 +6,7 @@
 #   ./sync-cloud.sh                      → copia y muestra qué cambió (no publica)
 #   ./sync-cloud.sh --publicar "mensaje" → además commit + push (Cloudflare Pages
 #                                          despliega solo) y, si cambió server.py,
-#                                          republica los datos (workflow de Actions)
+#                                          reinicia el server local (republica en KV)
 #   (--forzar, antes de lo demás, publica aunque GitHub tenga cambios de archivos de la Mac
 #    que no salieron de aquí: los pisa con lo local)
 #
@@ -179,12 +179,11 @@ if [ "${1:-}" = "--publicar" ]; then
   fi
   g push -q origin main
   echo "✓ Publicado: $(g log --oneline -1) — Cloudflare Pages despliega en ~1-2 min."
+  # si cambió server.py, se reinicia el servidor local: al arrancar republica los datos en
+  # Cloudflare KV él mismo (~2 min). Nunca se usa GitHub Actions para esto (ver CLAUDE.md:
+  # la cuenta estuvo suspendida en dic-2026 por hacerlo).
   if [ "$server_changed" = 1 ]; then
-    (cd "$CLOUD" && gh workflow run publish.yml) && echo "✓ server.py cambió: republicando datos (Actions, ~2-4 min)."
-  fi
-  # el servidor local también debe recargar server.py
-  if [ "$server_changed" = 1 ]; then
-    launchctl kickstart -k "gui/$(id -u)/com.jordi.hub-edicion" 2>/dev/null && echo "✓ Servidor local reiniciado."
+    launchctl kickstart -k "gui/$(id -u)/com.jordi.hub-edicion" 2>/dev/null && echo "✓ server.py cambió: servidor local reiniciado (republica los datos solo en ~2 min)."
   fi
 else
   echo "(sin publicar — revisa el diff y luego: ./sync-cloud.sh --publicar \"mensaje\")"

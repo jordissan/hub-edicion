@@ -109,6 +109,8 @@ struct Sprint {
     var run: [String: Any]? = nil
     var brk: [String: Any]? = nil
     var pend = false
+    // la primera sesión sin registrar (inicio/fin en ms, etiqueta) y cuántas hay
+    var pendIni = 0.0, pendFin = 0.0, pendLabel = "", pendN = 0
     var close: [String: Any]? = nil
     var mode = "med"
     var cycle = 1
@@ -123,6 +125,11 @@ struct Sprint {
         run = d["scSprint"] as? [String: Any]
         brk = d["scSprintBrk"] as? [String: Any]
         pend = d["scSprintPend"] is [String: Any] || !((d["scSprintPend"] as? [Any])?.isEmpty ?? true)
+        let pl = (d["scSprintPend"] as? [[String: Any]]) ?? ((d["scSprintPend"] as? [String: Any]).map { [$0] } ?? [])
+        pendN = pl.count
+        if let p = pl.first, let it = p["item"] as? [String: Any] {
+            pendIni = isoMs(str(it["inicio"])); pendFin = isoMs(str(it["fin"])); pendLabel = str(p["label"])
+        }
         let ob = j["outbox"] as? [String: Any] ?? [:]
         queued = ob["items"] as? [[String: Any]] ?? []
         if let st = ob["sent"] as? [String: Any] { sentAt = num(st["at"]); sentN = Int(num(st["n"])) }
@@ -138,6 +145,20 @@ func clock(_ secs: Double) -> String {
     let s = Int(abs(secs).rounded(.down))
     return s >= 3600 ? String(format: "%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60)
                      : String(format: "%02d:%02d", s / 60, s % 60)
+}
+/// "2026-12-04T15:17:00-06:00" → ms (0 si no se entiende)
+func isoMs(_ s: String) -> Double {
+    let f = ISO8601DateFormatter()
+    return (f.date(from: s)?.timeIntervalSince1970 ?? 0) * 1000
+}
+/// «vie 4 dic 15:17»
+func dayHm(_ ms: Double) -> String {
+    let f = DateFormatter(); f.locale = Locale(identifier: "es_MX"); f.dateFormat = "EEE d MMM HH:mm"
+    return f.string(from: Date(timeIntervalSince1970: ms / 1000)).replacingOccurrences(of: ".", with: "")
+}
+/// minutos → «16 h 31 min» / «45 min»
+func durText(_ m: Int) -> String {
+    m >= 60 ? "\(m / 60) h" + (m % 60 > 0 ? " \(m % 60) min" : "") : "\(m) min"
 }
 func hhmm(_ ms: Double) -> String {
     let f = DateFormatter(); f.dateFormat = "HH:mm"
@@ -258,6 +279,7 @@ final class PopModel: ObservableObject {
     @Published var tick = 0                 // App lo sube cada segundo (y tras cada cambio) con el popover abierto
     @Published var tab = PopTab.sprint
     @Published var sub: String? = nil       // lista de Proyecto / Etapa / Escena abierta al lado del popover
+    @Published var pendAdj = false          // editor «Ajustar hora de fin» abierto en el aviso
     weak var app: App?
     func bump() { tick &+= 1 }
 }
@@ -303,6 +325,8 @@ struct Notice {
     let text: String
     var warn = false
     var action: PopAction? = nil
+    var more: [PopAction] = []          // botones extra debajo del primero
+    var adjust = false                  // aviso de sesión sin registrar: lleva el editor «Ajustar hora de fin»
 }
 
 /// El logo de arriba: el mismo dibujo del icono de la barra (HubIcon), a 34 pt y nítido.
@@ -638,13 +662,59 @@ struct SprintTab: View {
                                     .frame(width: 14)
                                 Text(notes[i].text).font(.system(size: 11.5)).fixedSize(horizontal: false, vertical: true)
                             }
-                            if let a = notes[i].action {
-                                ActionButton(a: a) { app.perform(a) }
+                            if notes[i].adjust && m.pendAdj {
+                                PendAdjust(app: app, ini: app.sprint.pendIni, fin: app.sprint.pendFin)
+                            } else {
+                                if let a = notes[i].action {
+                                    ActionButton(a: a) { app.perform(a) }
+                                }
+                                ForEach(0..<notes[i].more.count, id: \.self) { j in
+                                    ActionButton(a: notes[i].more[j]) { app.perform(notes[i].more[j]) }
+                                }
                             }
                         }
                     }
                 }
             }
+    }
+}
+
+/// Aviso «sesión sin registrar» → «Ajustar hora de fin»: eliges la hora real en que terminaste y se
+/// registra con el mismo inicio (máx. 8 h). La hora es del día del inicio; si queda antes, del siguiente.
+struct PendAdjust: View {
+    let app: App, ini: Double
+    @State private var end: Date
+    init(app: App, ini: Double, fin: Double) {
+        self.app = app; self.ini = ini
+        _end = State(initialValue: Date(timeIntervalSince1970: min(fin, ini + 3_600_000) / 1000))
+    }
+    var finMs: Double {
+        let cal = Calendar.current, c = cal.dateComponents([.hour, .minute], from: end)
+        let base = Date(timeIntervalSince1970: ini / 1000)
+        var d = cal.date(bySettingHour: c.hour ?? 0, minute: c.minute ?? 0, second: 0, of: base) ?? base
+        if d.timeIntervalSince1970 * 1000 <= ini { d = d.addingTimeInterval(86_400) }
+        return d.timeIntervalSince1970 * 1000
+    }
+    var body: some View {
+        let f = finMs, mins = Int(((f - ini) / 60_000).rounded()), ok = mins >= 1 && mins <= 480
+        VStack(alignment: .leading, spacing: 6) {
+            HStack(spacing: 8) {
+                Text("Terminé a las").font(.system(size: 11.5)).foregroundColor(Pal.mut)
+                DatePicker("", selection: $end, displayedComponents: [.hourAndMinute])
+                    .labelsHidden().datePickerStyle(.field).frame(width: 64)
+                Spacer(minLength: 0)
+            }
+            Text(ok ? "Se registran \(durText(mins)): de \(dayHm(ini)) a \(hhmm(f))"
+                    : mins > 480 ? "Pasa de 8 horas: elige una hora más temprana" : "Elige una hora después del inicio")
+                .font(.system(size: 11)).foregroundColor(ok ? Pal.mut : Pal.naranja)
+                .fixedSize(horizontal: false, vertical: true)
+            HStack(spacing: 6) {
+                Chip(title: "Registrar", on: true) {
+                    if ok { app.perform(PopAction(title: "", cmd: "pend-fin:\(Int64(f))")) } else { Sounds.play("error") }
+                }
+                Chip(title: "Cancelar") { app.perform(PopAction(title: "", cmd: "pend-adjust")) }
+            }
+        }
     }
 }
 
@@ -1104,6 +1174,9 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
         installHotKeyHandler()
         registerHotKeys()
+        if ProcessInfo.processInfo.environment["HUB_AUTOPOP"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 4) { [weak self] in self?.togglePopover() }
+        }
 
         // sin internet server.py guarda en su cola; al volver la red (o despertar el Mac) que suba ya,
         // sin esperar a su reintento (cada 30-120 s)
@@ -1460,24 +1533,26 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         NSApp.activate(ignoringOtherApps: true)
         popover.show(relativeTo: b.bounds, of: b, preferredEdge: .minY)
         popover.contentViewController?.view.window?.makeKey()
+        if HUB_LOG { NSLog("SprintFlotante abre popover: prev=%@ active=%d", prevApp?.bundleIdentifier ?? "-", NSApp.isActive ? 1 : 0) }
         solidifyPopover()
         b.highlight(true)
         // clic en otra app, en la ventana flotante o en otro icono de la barra → se cierra
         let downs: NSEvent.EventTypeMask = [.leftMouseDown, .rightMouseDown, .otherMouseDown]
-        if let g = NSEvent.addGlobalMonitorForEvents(matching: downs, handler: { [weak self] _ in self?.closePopover() }) {
+        if let g = NSEvent.addGlobalMonitorForEvents(matching: downs, handler: { [weak self] e in self?.closePopover("global \(e.type.rawValue)") }) {
             popMonitors.append(g)
         }
         if let l = NSEvent.addLocalMonitorForEvents(matching: downs, handler: { [weak self] e in
             guard let self else { return e }
             let w = e.window
+            if HUB_LOG { NSLog("SprintFlotante clic local tipo=%d ventana=%@ activa=%d", Int(e.type.rawValue), String(describing: w.map { type(of: $0) }), NSApp.isActive ? 1 : 0) }
             // el propio reloj ya lo cierra con su acción (togglePopover)
             if w != self.popover.contentViewController?.view.window && w != self.subPanel && w != self.item.button?.window {
-                self.closePopover()
+                self.closePopover("local w=\(String(describing: w)) pw=\(String(describing: self.popover.contentViewController?.view.window))")
             }
             return e
         }) { popMonitors.append(l) }
         popObserver = NotificationCenter.default.addObserver(forName: NSApplication.didResignActiveNotification,
-                                                             object: nil, queue: .main) { [weak self] _ in self?.closePopover() }
+                                                             object: nil, queue: .main) { [weak self] _ in self?.closePopover("resignActive") }
         // Si el reloj cambia de ancho con el popover abierto (al quitar «¿Iniciar?» con «Ahora no», al
         // pasar de 9:59 a 10:00…), su ventanita en la barra se mueve: el popover se vuelve a anclar
         // a donde quedó el icono, para que no se quede desfasado.
@@ -1518,9 +1593,13 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
         }
     }
 
-    func closePopover() { if popover.isShown { popover.performClose(nil) } }
+    func closePopover(_ why: String = "") {
+        if HUB_LOG { NSLog("SprintFlotante closePopover(%@) shown=%d", why, popover.isShown ? 1 : 0) }
+        if popover.isShown { popover.performClose(nil) }
+    }
 
     func popoverDidClose(_ n: Notification) {
+        if HUB_LOG { NSLog("SprintFlotante popoverDidClose activa=%d frente=%@", NSApp.isActive ? 1 : 0, NSWorkspace.shared.frontmostApplication?.bundleIdentifier ?? "-") }
         popMonitors.forEach(NSEvent.removeMonitor)
         popMonitors = []
         if let o = popObserver { NotificationCenter.default.removeObserver(o); popObserver = nil }
@@ -1741,7 +1820,19 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
                                 action: PopAction(title: "Deshacer el cierre", cmd: "undo", icon: "arrow.uturn.backward")))
             }
         }
-        if s.pend { n.append(Notice(text: "Hay una sesión sin registrar", warn: true, action: reopen)) }
+        if s.pend {
+            // inicio y fin a la vista, para cotejar con tu horario: descartar (olvido) o ajustar el fin
+            var t = "Hay una sesión sin registrar"
+            if s.pendIni > 0 && s.pendFin > 0 {
+                t = "Sesión sin registrar" + (s.pendLabel.isEmpty ? "" : " en «\(s.pendLabel)»")
+                    + ": de \(dayHm(s.pendIni)) a \(dayHm(s.pendFin)) (\(durText(Int(((s.pendFin - s.pendIni) / 60_000).rounded()))))"
+                if s.pendN > 1 { t += " y \(s.pendN - 1) más" }
+            }
+            n.append(Notice(text: t, warn: true,
+                            action: PopAction(title: "Ajustar hora de fin", cmd: "pend-adjust", icon: "clock.arrow.circlepath"),
+                            more: [PopAction(title: "Descartar sesión", cmd: "pend-drop", icon: "archivebox")],
+                            adjust: true))
+        } else if model.pendAdj { DispatchQueue.main.async { [weak self] in self?.model.pendAdj = false } }
         if !s.queued.isEmpty {
             let perm = s.queued.filter { $0["perm"] as? Bool == true }
             var t = "Guardado en el Mac: \(queuedText()). Se sube solo a Notion al volver internet."
@@ -1761,15 +1852,18 @@ final class App: NSObject, NSApplicationDelegate, WKScriptMessageHandler, WKNavi
 
     /// Ejecuta un botón del popover. El popover sigue abierto: la tarjeta muestra el resultado.
     func perform(_ a: PopAction) {
+        if HUB_LOG { NSLog("SprintFlotante perform %@", a.cmd) }
         switch a.cmd {
         case "det-start": detStart()
         case "det-mute": detMute()
         case "show": showPanel()
         case "flush": flushNow()
+        case "pend-adjust": model.pendAdj.toggle()
         case "": break
         default:
             send(a.cmd) { [weak self] r in
                 if r != "ok" { Sounds.play("error") }    // la página no estaba lista o el estado ya cambió
+                else if a.cmd.hasPrefix("pend-") { self?.model.pendAdj = false }
                 self?.poll()
             }
         }
@@ -2178,6 +2272,7 @@ extension App {
             }
             if c.hasPrefix("det-idle:") { detFakeIdle = Double(c.dropFirst(9)); next(); return }
             if c == "det-mute" { detMute(); next(); return }
+            if c == "pend-adjust" { model.pendAdj = true; model.bump(); next(); return }   // abre el editor «Ajustar hora de fin» (local, sin red)
             if c.hasPrefix("proyecto:") {    // como elegir en Proyecto ▸ (choose → etapa:<db> → SprintCmd)
                 choose("proyecto", String(c.dropFirst(9)))
                 DispatchQueue.main.asyncAfter(deadline: .now() + 2.5) { next() }

@@ -16,7 +16,7 @@ Notion (workspace "Trabajo")  ← captura y fuente de verdad (NO se toca)
 server.py (extractor)  →  build_data / build_wedding  →  modelo del dashboard (JSON)
         │
         ├─ Local:  http://localhost:4599  (launchd · backup/dev con datos reales)
-        └─ Cloud:  GitHub Actions (cron 30 min) → Cloudflare KV
+        └─ Cloud:  la Mac publica a Cloudflare KV (c/15 min; sin GitHub Actions desde dic-2026)
                    Cloudflare Pages: index.html + /api/edicion + /api/summary
                    Protegido con Cloudflare Access (PIN mensual)
         │

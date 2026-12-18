@@ -33,7 +33,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 # IDs de Notion y precio por defecto: NO van en el código (el repo es público). Salen de
 # .hub-config.json junto a este script (solo en la Mac, no va a git) o de variables de entorno,
-# que mandan sobre el archivo (en GitHub Actions son secretos del repo):
+# que mandan sobre el archivo:
 #   HUB_TRABAJO_DB_ID       DB raíz "Trabajo" (de aquí se descubren las bodas activas)
 #   HUB_FALLBACK_PAGES      respaldo si la consulta a la DB raíz falla: páginas de boda conocidas,
 #                           separadas por comas
@@ -123,7 +123,7 @@ def embed_link(boda):
 # Notion limita a ~3 peticiones/segundo de media. Una extracción completa son
 # ~200 peticiones (una por sub-DB de escenas/sesiones de cada etapa de cada boda),
 # así que sin freno el extractor dispara ráfagas por encima del límite y Notion
-# responde 429. Antes eso reventaba el run entero de GitHub Actions (correo de
+# responde 429. Antes eso reventaba la extracción entera (en GitHub Actions llegaba un correo de
 # "Publicar dashboard failed" cada pocas horas): 4 intentos separados 1-3 s no
 # alcanzan cuando el bloqueo dura más. El arreglo es doble: espaciar SIEMPRE las
 # peticiones por debajo del límite (así casi nunca se toca el 429) y, si aun así
@@ -1305,8 +1305,34 @@ def sync_archive_entregables(archive):
                 e.pop("entregables", None)
 
 
+def union_archive(primary, extra):
+    """Suma al archivo `primary` las entradas de `extra` que le falten (por ID de página o,
+    sin ID, por nombre). Nunca quita nada: el archivo histórico solo crece.
+    Nació el 10-dic-2026: al publicar a Cloudflare desde el Mac (cloud/publish.py) el archivo
+    previo llegó vacío de KV y build_data guardó ese resultado ENCIMA del .archive.json local,
+    y el Historial perdió las bodas viejas en la Mac y en la nube a la vez."""
+    out = [dict(e) for e in (primary or []) if isinstance(e, dict)]
+    keys = set()
+    for e in out:
+        if e.get("id"):
+            keys.add(e["id"])
+        keys.add("n:" + (e.get("name") or "").strip().lower())
+        for a in (e.get("aka") or []):
+            keys.add("n:" + (a or "").strip().lower())
+    for e in (extra or []):
+        if not isinstance(e, dict) or not e.get("name"):
+            continue
+        if (e.get("id") and e["id"] in keys) or "n:" + e["name"].strip().lower() in keys:
+            continue
+        out.append(dict(e))
+    return out
+
+
 def build_data(prev_archive=None):
-    prev = load_archive() if prev_archive is None else prev_archive
+    # Local: el archivo del disco. Nube (publish.py): el de KV, MÁS lo que tenga el disco y a
+    # KV le falte (en el Mac, publish.py usa este server.py y su .archive.json; en Actions no
+    # hay archivo local con datos). Así ninguno de los dos puede vaciar al otro.
+    prev = load_archive() if prev_archive is None else union_archive(prev_archive, load_archive())
     pages = discover_wedding_pages(prev)
     weddings = [build_wedding(p) for p in pages]
     # ordenar: activas (con etapa en progreso) primero
@@ -1657,55 +1683,90 @@ def refresh_item(pid, stage_id=None):
 
 
 # ── Refresco de la nube desde el Mac (cada 15 min) ───────────────────────────
-# El cron de GitHub ("*/30") no se cumple: GitHub lo retrasa o lo descarta en horas
-# de carga y en la práctica corría ~5 veces al día (mediana ~4 h entre corridas,
-# medido sep-nov 2026). Un "workflow_dispatch" sí arranca al momento, así que el
-# server local (siempre encendido por launchd) lo pide cada 15 min con el `gh` ya
-# autenticado del Mac. Si en los últimos 12 min ya hubo una corrida (cron, manual
-# o de este mismo aviso) no pide otra → como mucho ~4 por hora. Con el Mac dormido
-# o sin red no pasa nada: el cron de GitHub sigue de respaldo.
-# Solo corre en el server local del puerto por defecto (no en Actions, que importa
-# este archivo sin llamar a main(), ni en copias de prueba con otro puerto).
+# El server local (siempre encendido por launchd) publica él mismo los datos del dashboard en
+# Cloudflare KV: corre cloud/publish.py (Notion → KV) cada 15 min y ~20 s después de cada sesión
+# o cierre. Antes se lo pedía a GitHub Actions (`gh workflow run publish.yml`); GitHub suspendió
+# la cuenta del 2 al 15-dic-2026 por usar Actions así y avisó que otra falta puede ser bloqueo
+# permanente. Por eso aquí NO hay ningún camino a GitHub: sin llaves de Cloudflare no se publica.
+# Con el Mac dormido o sin red la nube conserva los últimos datos buenos.
+# Solo corre en el server local del puerto por defecto (no en copias de prueba con otro puerto).
 # Apagar: HUB_CLOUD_PING=0 en el entorno.
-CLOUD_REPO = "jordissan/hub-edicion"
-CLOUD_WORKFLOW = "publish.yml"
-CLOUD_PING_EVERY = 15 * 60       # s entre avisos
-CLOUD_PING_MIN_GAP = 12 * 60     # no pedir otra si la última corrida empezó hace menos
-_GH_CANDIDATES = ("/Users/jordi/bin/gh", "/opt/homebrew/bin/gh", "/usr/local/bin/gh")
+CLOUD_PING_EVERY = 15 * 60       # s entre publicaciones
+CLOUD_PING_MIN_GAP = 12 * 60     # no publicar otra si la última fue hace menos
 
 
-def _gh_path():
-    import shutil
-    for p in _GH_CANDIDATES:
-        if os.path.exists(p):
-            return p
-    return shutil.which("gh")
+# Llaves: ~/.hub-cloudflare.env (fuera del repo, chmod 600) con CF_API_TOKEN, CF_ACCOUNT_ID y
+# CF_KV_NAMESPACE_ID. Usa ESTE server.py (y su .hub-config.json / token de Notion), no la copia
+# de cloud/. Desactivar solo la publicación: HUB_CLOUD_LOCAL=0.
+CLOUD_LOCAL_ENV = os.path.expanduser("~/.hub-cloudflare.env")
+CLOUD_LOCAL_KEYS = ("CF_API_TOKEN", "CF_ACCOUNT_ID", "CF_KV_NAMESPACE_ID")
+_cloud_local = {"last": 0.0}
+_cloud_local_lock = threading.Lock()
+
+
+def _cloud_local_env():
+    """Lee ~/.hub-cloudflare.env (líneas CLAVE=valor). None si no aplica o le falta algo."""
+    if os.environ.get("HUB_CLOUD_LOCAL", "1") == "0" or not os.path.exists(CLOUD_LOCAL_ENV):
+        return None
+    vals = {}
+    try:
+        with open(CLOUD_LOCAL_ENV, encoding="utf-8") as f:
+            for line in f:
+                line = line.strip()
+                if not line or line.startswith("#") or "=" not in line:
+                    continue
+                k, v = line.split("=", 1)
+                k = k.strip()
+                if k.startswith("export "):
+                    k = k[7:].strip()
+                vals[k] = v.strip().strip('"').strip("'")
+    except Exception:
+        return None
+    if not all(vals.get(k) for k in CLOUD_LOCAL_KEYS):
+        return None
+    return {k: vals[k] for k in CLOUD_LOCAL_KEYS}
+
+
+def cloud_publish_local(force=False):
+    """Corre cloud/publish.py en un proceso aparte con las llaves de Cloudflare del Mac.
+    Una a la vez; sin force, no repite si la última fue hace menos de CLOUD_PING_MIN_GAP."""
+    import subprocess
+    cf = _cloud_local_env()
+    if cf is None:
+        return None
+    if not _cloud_local_lock.acquire(blocking=False):
+        return "reciente (publicando)"
+    try:
+        age = time.time() - _cloud_local["last"]
+        if not force and age < CLOUD_PING_MIN_GAP:
+            return "reciente (%d min)" % (age // 60)
+        script = os.path.join(HERE, "cloud", "publish.py")
+        if not os.path.exists(script):
+            return "error: falta %s" % script
+        env = dict(os.environ, **cf)
+        # runpy no mete la carpeta de publish.py en sys.path → "import server" toma ESTE server.py
+        code = ("import sys, runpy; sys.path.insert(0, %r); "
+                "runpy.run_path(%r, run_name='__main__')" % (HERE, script))
+        r = subprocess.run([sys.executable, "-c", code], cwd=HERE, env=env,
+                           capture_output=True, text=True, timeout=1500)
+        if r.returncode != 0:
+            return "error local: %s" % ((r.stderr or r.stdout or "").strip().splitlines() or ["?"])[-1][:200]
+        _cloud_local["last"] = time.time()
+        out = (r.stdout or "").strip().splitlines()
+        return "publicado desde el Mac" + (" · " + out[-1][:120] if out else "")
+    except Exception as e:
+        return "error local: %s" % e
+    finally:
+        _cloud_local_lock.release()
 
 
 def cloud_ping_once(force=False):
-    """Pide a GitHub una corrida del extractor de la nube si no hubo una reciente
-    (force=True: la pide siempre). Devuelve un texto corto con lo que hizo (para el log)."""
-    import subprocess
-    gh = _gh_path()
-    if not gh:
-        return "sin gh"
-    try:
-        if not force:
-            out = subprocess.run(
-                [gh, "run", "list", "-R", CLOUD_REPO, "-w", CLOUD_WORKFLOW, "-L", "1",
-                 "--json", "createdAt", "--jq", ".[0].createdAt // \"\""],
-                capture_output=True, text=True, timeout=30)
-            last = (out.stdout or "").strip()
-            if out.returncode == 0 and last:
-                started = datetime.datetime.fromisoformat(last.replace("Z", "+00:00"))
-                age = (datetime.datetime.now(datetime.timezone.utc) - started).total_seconds()
-                if age < CLOUD_PING_MIN_GAP:
-                    return "reciente (%d min)" % (age // 60)
-        r = subprocess.run([gh, "workflow", "run", CLOUD_WORKFLOW, "-R", CLOUD_REPO],
-                           capture_output=True, text=True, timeout=30)
-        return "pedida" if r.returncode == 0 else "error: %s" % (r.stderr or "").strip()[:200]
-    except Exception as e:
-        return "error: %s" % e
+    """Refresca la nube publicando desde el Mac (ver cloud_publish_local). Nunca usa GitHub.
+    Devuelve un texto corto con lo que hizo (para el log)."""
+    local = cloud_publish_local(force=force)
+    if local is None:
+        return "error: faltan las llaves de ~/.hub-cloudflare.env (no se publica)"
+    return local
 
 
 def _cloud_ping_loop():
@@ -1720,16 +1781,14 @@ def _cloud_ping_loop():
             res = cloud_ping_once()
             if not res.startswith("reciente"):
                 sys.stderr.write("[nube] %s · %s\n" % (time.strftime("%H:%M"), res))
-            next_at = time.time() + (180 if res.startswith(("error", "sin gh")) else CLOUD_PING_EVERY)
+            next_at = time.time() + (180 if res.startswith("error") else CLOUD_PING_EVERY)
         time.sleep(60)
 
 
-# Aviso inmediato tras registrar una sesión o cerrar escena/etapa. Sin esto, si Jordi terminaba
-# y cerraba la tapa, la nube (y el iPhone) no veían la sesión hasta el respaldo de GitHub
-# (mediana ~4 h). Agrupa ráfagas (sesión + cierre llegan con segundos de diferencia): espera
-# 20 s desde el ÚLTIMO evento y pide una sola corrida, sin el filtro de 12 min. Si ya hay una
-# en marcha, GitHub deja la nueva en cola (concurrency "publicar") → siempre lee lo recién
-# escrito. Si falla (sin red), reintenta 3 veces cada minuto.
+# Publicación inmediata tras registrar una sesión o cerrar escena/etapa, para que la nube (y el
+# iPhone) la vean aunque Jordi cierre la tapa. Agrupa ráfagas (sesión + cierre llegan con
+# segundos de diferencia): espera 20 s desde el ÚLTIMO evento y publica una sola vez, sin el
+# filtro de 12 min. Si falla (sin red), reintenta 3 veces cada minuto.
 CLOUD_SOON_WAIT = 20
 _cloud_soon = {"at": 0.0, "busy": False}
 _cloud_soon_lock = threading.Lock()
@@ -1986,6 +2045,35 @@ except Exception:
     pass
 
 
+# Sesiones pendientes que se descartaron o se registraron con otra hora de fin (aviso «sesión sin
+# registrar»): la original se guarda aquí, en el Mac y fuera del repo. Nunca se borra nada.
+DISCARD_FILE = os.path.join(HERE, ".sesiones-descartadas.json")
+_discard_lock = threading.Lock()
+
+
+def archive_session(rec):
+    if not isinstance(rec, dict) or not isinstance(rec.get("item"), dict):
+        return False
+    with _discard_lock:
+        try:
+            with open(DISCARD_FILE, encoding="utf-8") as f:
+                lst = json.load(f)
+            if not isinstance(lst, list):
+                lst = []
+        except Exception:
+            lst = []
+        lst.append(rec)
+        tmp = DISCARD_FILE + ".tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(lst, f, ensure_ascii=False, indent=1)
+        os.replace(tmp, DISCARD_FILE)
+        try:
+            os.chmod(DISCARD_FILE, 0o600)
+        except OSError:
+            pass
+    return True
+
+
 def sprint_state(from_mini=False, incoming=None):
     with _sprint_lock:
         if from_mini:
@@ -2090,6 +2178,15 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return
         if path == "/api/close":
             self._close()
+            return
+        if path == "/api/session-archive":   # sesión pendiente descartada o ajustada: se archiva, nunca se borra
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+                rec = json.loads(self.rfile.read(min(n, 20000)).decode("utf-8") or "{}")
+            except Exception:
+                self._send(400, json.dumps({"ok": False, "error": "JSON inválido"}))
+                return
+            self._send(200, json.dumps({"ok": archive_session(rec)}))
             return
         if path == "/api/outbox/flush":       # la app del reloj: volvió la red, despertó el Mac o "Subir ahora"
             outbox_poke()

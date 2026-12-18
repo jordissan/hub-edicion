@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 # -*- coding: utf-8 -*-
 """
-Extractor para la nube. Lo corre GitHub Actions (cron + on-demand).
+Extractor para la nube. Lo corre el server.py de la Mac (cloud_publish_local): cada 15 min y
+tras cada sesión. NUNCA en GitHub Actions: la cuenta se suspendió en dic-2026 por eso
+(ver docs/arquitectura.md §10-§11).
 - Reusa la lógica de server.py (build_data / build_summary) para consultar Notion.
 - Escribe data.json + summary.json en Cloudflare KV vía la API REST.
 
-Variables de entorno (todas son secretos en GitHub Actions):
-  NOTION_TOKEN          token de integración de Notion (lo lee server.get_token)
+Variables de entorno (en la Mac salen de ~/.hub-cloudflare.env; el token de Notion, del Mac):
+  NOTION_TOKEN          opcional: si no está, server.get_token usa ~/.notion-dashboard-token
   CF_API_TOKEN          token de Cloudflare con permiso 'Workers KV Storage: Edit'
   CF_ACCOUNT_ID         id de tu cuenta de Cloudflare
   CF_KV_NAMESPACE_ID    id del namespace KV (el que verás al crearlo)
@@ -51,7 +53,7 @@ def kv_get(key):
 
 def prev_archive():
     """Archivo histórico previo (stats compactas de bodas entregadas, ver server.py).
-    KV es el estado persistente entre corridas de Actions: primero la clave propia
+    KV es el estado persistente entre corridas: primero la clave propia
     'edicion:archive'; de respaldo, el 'archive' embebido en el data.json anterior."""
     for key, field in (("edicion:archive", None), ("edicion:data", "archive")):
         try:

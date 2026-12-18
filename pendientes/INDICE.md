@@ -12,3 +12,5 @@ Protocolo: [`README.md`](README.md). Los terminados están en [`hechos/`](hechos
 | P6 | [Limpiar los restos del sync GitHub → Mac](hechos/2026-11-27-limpieza-sync-retirado.md) | Mac | Hecho |
 | P7 | [Cabos sueltos al cerrar la conversación vieja del Hub](2026-11-27-cabos-sueltos-cierre.md) | Mac + iPhone | Por hacer |
 | P8 | [Widget «Dark Mode» con botones reales (Scriptable 1.8.1)](hechos/2026-11-29-widget-dark-mode-interactivo.md) | Mac + iPhone | Hecho |
+| P9 | [Publicar lo pendiente del Hub con GitHub suspendido](2026-12-07-publicar-sin-github.md) | Mac + Cloudflare | En curso |
+| P10 | [Retirar GitHub Actions del refresco de datos](2026-12-18-retirar-actions.md) | Mac | En curso |

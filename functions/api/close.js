@@ -4,7 +4,7 @@
 //
 // - Con NOTION_TOKEN escribe directo en Notion.
 // - Sin él (o si Notion falla) lo deja en cola en KV (edicion:pending-close:<id>) y el
-//   publicador de GitHub Actions lo aplica en su siguiente corrida (≤30 min).
+//   publicador de la Mac (publish.py) lo aplica en su siguiente publicación (≤15 min con la Mac encendida).
 // Solo acepta etapas/escenas del tablero publicado (edicion:data).
 
 const NOTION = "https://api.notion.com/v1";

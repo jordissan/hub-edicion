@@ -9,12 +9,12 @@ Cada cosa vive en un solo lugar; los demás apuntan a él, no la copian.
 
 | Pieza | Qué guarda | Quién la cambia |
 |---|---|---|
-| Notion › Hola 👋 › **📘 Manual de operación** (busca «Manual de operación») | Las reglas comunes a todos los proyectos de Claude: qué leer al empezar, dónde va cada dato y cómo documentar al terminar. Se lee primero. | Cualquier proyecto de Claude, cuando Jordi cambia una regla |
+| Notion › Hola Jordi 👋 › **Manual** (busca «Manual») | Las reglas comunes a todos los proyectos de Claude: qué leer al empezar, dónde va cada dato y cómo documentar al terminar. Se lee primero. | Cualquier proyecto de Claude, cuando Jordi cambia una regla |
 | Notion › Trabajo › **🤖 Contexto Claude** (busca «Contexto Claude») | Negocio, estado, decisiones y el mapa del sistema. Puerta de entrada al área Trabajo. | El proyecto «Trabajo» de Claude |
 | Bases de Notion (Trabajo, Sesiones por boda/etapa) | Los datos. El Hub solo los lee y registra sesiones. | Jordi, el sprint y los widgets |
 | Este repo (público) | Lo técnico: código, `CLAUDE.md`, `docs/`, `pendientes/`. Nada privado. | Solo `sync-cloud.sh --publicar` desde la Mac |
 | `~/HubEdicion` en la Mac | La fuente de verdad: datos reales, llaves, servidor local, app y widgets. Se trabaja aquí primero. | Jordi y Claude Code en la Mac |
-| Cloudflare Pages (`hub-edicion.pages.dev`) | Solo muestra: lo publica GitHub Actions. Notion lo embebe y los widgets lo leen. | Nadie a mano |
+| Cloudflare Pages (`hub-edicion.pages.dev`) | Solo muestra. El código lo despliega Pages desde GitHub («Connect to Git»); los datos los publica el server de la Mac en KV. Notion lo embebe y los widgets lo leen. | Nadie a mano |
 
 **Cuándo se actualiza qué:**
 - Un cambio que altera cómo funciona algo (publicación desde la Mac) → `docs/arquitectura.md`
@@ -22,7 +22,7 @@ Cada cosa vive en un solo lugar; los demás apuntan a él, no la copian.
 - Una decisión de negocio → solo la página de Notion.
 - Una idea para después → un pendiente en `pendientes/`.
 - Un dato → solo su base de Notion.
-- Desde otro proyecto de Claude (Finanzas, Personal): se sigue el Manual de operación (Manual → Contexto
+- Desde otro proyecto de Claude (Finanzas, Personal): se sigue el Manual (Manual → Contexto
   Claude del área → Registro de las otras áreas). Lo técnico de este repo sigue las reglas de abajo.
 
 ## Mapa del repo
@@ -31,7 +31,7 @@ Cada cosa vive en un solo lugar; los demás apuntan a él, no la copian.
   `scripts/` (`sync-cloud.sh`, `privacidad.py`…), `docs/`. La fuente de verdad es `~/HubEdicion` en la Mac:
   ahí se editan y `sync-cloud.sh` los copia aquí con limpieza. Lo que no sube: `docs/solo-en-la-mac.md`.
 - Viven solo en el repo (se editan aquí): `README.md`, `CLAUDE.md`, `pendientes/`, `publish.py`,
-  `functions/`, `embed/`, `.github/`, `.gitignore`.
+  `functions/`, `embed/`, `.gitignore`.
 - **El repo es público:** nada de llaves, IDs, correos, nombres de parejas o clientes, ni precios.
   `privacidad.py revisar` lo vigila antes de cada publicación.
 
@@ -56,12 +56,23 @@ Cada cosa vive en un solo lugar; los demás apuntan a él, no la copian.
    la raíz) se edita en `~/HubEdicion`, se prueba con datos reales (`http://localhost:4599`, la app o
    los widgets) y se publica con `./sync-cloud.sh --publicar "mensaje"` cuando Jordi da el ok.
 3. Lo que vive solo en el repo (`README.md`, `CLAUDE.md`, `pendientes/`, `publish.py`, `functions/`,
-   `embed/`, `.github/`, `.gitignore`) se edita en `~/HubEdicion/cloud/` y sale con la misma
+   `embed/`, `.gitignore`) se edita en `~/HubEdicion/cloud/` y sale con la misma
    publicación (commit claro en español).
 4. No se edita en GitHub ni en sesiones en la nube; si pasa con un archivo que nace en la Mac, el freno
    detiene la siguiente publicación. La única excepción son los pendientes (ver `pendientes/README.md`).
 5. Al abrir o cerrar un pendiente, actualiza `pendientes/INDICE.md`.
 6. Nunca subas secretos (`.env`, tokens, credenciales), medios pesados ni bibliotecas de Final Cut.
+7. **GitHub Actions solo para CI/CD.** La cuenta estuvo suspendida del 2 al 15-dic-2026 por usar
+   Actions como extractor Notion → Cloudflare (cron `*/30` + `workflow_dispatch` desde la Mac cada
+   15 min). GitHub avisó que otra falta puede ser bloqueo permanente. Por eso:
+   - Ningún workflow con `schedule:` que lea o escriba en sitios externos (Notion, Cloudflare, APIs).
+   - Nada en la Mac ni en ningún lado que dispare workflows de forma repetida (`gh workflow run`,
+     `/dispatches`) para refrescar datos.
+   - Ningún secreto de Notion, Cloudflare u otros servicios en el repo para ese fin.
+   - Lo que corre seguido (refresco de datos, colas, avisos) vive en la Mac o en un servicio propio
+     (p. ej. Cloudflare Workers con Cron Trigger), nunca en Actions.
+   - Antes de agregar o cambiar cualquier archivo en `.github/workflows/`, preguntarle a Jordi.
+   Detalle: `docs/arquitectura.md` §10 y §11.
 
 ## Diagnóstico (no hay pruebas automáticas)
 Antes de dar un cambio por bueno:
@@ -82,8 +93,7 @@ print("index.html: JS sin errores de sintaxis")
 EOF
 ```
 
-Después de publicar, revisa la corrida de «Publicar dashboard» (Actions) y el deploy de
-Cloudflare Pages.
+Después de publicar, revisa el deploy de Cloudflare Pages. Actions no debe mostrar corridas.
 
 ## Qué solo se prueba en la Mac
 - El dashboard con **datos reales**: `http://localhost:4599` (servidor de `com.jordi.hub-edicion`).

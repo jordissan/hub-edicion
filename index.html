@@ -417,6 +417,7 @@ svg text{user-select:none}
 .fedit input:focus-visible{outline:2px solid var(--ink);outline-offset:1px}
 .fedit .fok{background:var(--ink);color:var(--sun-block);border:0;border-radius:var(--r-pill);cursor:pointer;
   font-family:var(--f-m);font-weight:700;font-size:var(--fs-micro);letter-spacing:var(--tr-label);text-transform:uppercase;padding:7px 12px}
+.fpend .fadjt{font:inherit;color:inherit;background:transparent;border:1px solid currentColor;border-radius:4px;padding:0 3px;opacity:.9}
 .fpend{font-size:var(--fs-label);line-height:1.45;color:rgba(21,22,10,.75);margin-top:8px;padding-top:8px;border-top:1px solid rgba(21,22,10,.15)}
 .flink{background:none;border:0;padding:0;color:var(--ink);font:inherit;font-weight:700;text-decoration:underline;
   text-underline-offset:2px;cursor:pointer}
@@ -3522,6 +3523,32 @@ const Sprint=EMBED?{update(){}}:(function(){
   // registros pendientes en ESTE dispositivo (server.py no respondió o Notion los rechazó): lista, nunca se pisan
   const pendList=()=>{ const v=load(LSP); return Array.isArray(v)?v:(v&&v.item?[v]:[]); };
   const setPend=l=>save(LSP,l.length?l:null);
+  // sesión pendiente: día y hora de inicio y fin, para cotejar con tu horario real
+  const dayHm=ms=>new Date(ms).toLocaleDateString('es-MX',{weekday:'short',day:'numeric',month:'short'}).replace(/\./g,'').replace(/ de /g,' ')+' '+hhmm(ms);
+  const durTxt=m=>m>=60?`${Math.floor(m/60)} h${m%60?' '+(m%60)+' min':''}`:`${m} min`;
+  // hora elegida (HH:MM) → ms: el día del inicio; si queda antes del inicio, el día siguiente
+  const finFromHm=(hm,ini)=>{ const [h,mi]=hm.split(':').map(Number), d=new Date(ini); d.setHours(h,mi,0,0);
+    return d.getTime()<=ini?d.getTime()+864e5:d.getTime(); };
+  let pendAdj=false;   // editor «Ajustar hora de fin» abierto en la ventana
+  // Descartar o ajustar NUNCA borra: la sesión original se archiva en el Mac (server.py →
+  // .sesiones-descartadas.json); si el server no responde (nube), en este dispositivo (scSprintPendArch)
+  async function archivePend(p,motivo){
+    const rec={...p, motivo, at:new Date().toISOString()};
+    try{ const r=await fetch('/api/session-archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(rec)});
+         if(r.ok) return true; }catch(e){}
+    const a=load('scSprintPendArch')||[]; a.push(rec); put('scSprintPendArch',a.slice(-100)); return false; }
+  // «Descartar sesión»: no se registra nada (olvidaste parar y no trabajaste) y el aviso se va
+  async function dropPend(){ const l=pendList(); if(!l.length) return false;
+    setPend(l.slice(1)); pendAdj=false; await archivePend(l[0],'descartada');
+    note='Sesión descartada: no se registró nada (queda archivada en el Mac).'; paint(); return true; }
+  // «Ajustar hora de fin» (finMs): mismo inicio, se registra con ese fin (máx. 8 h)
+  function adjustPend(finMs){ const l=pendList(); if(!l.length) return 'no-pend'; if(busy) return 'busy';
+    const p=l[0], ini=Date.parse(p.item.inicio), m=Math.round((finMs-ini)/60000);
+    if(!(m>=1)) return 'too-short'; if(m>8*60) return 'too-long';
+    archivePend(p,'ajustada');
+    const item={...p.item, fin:isoLocal(ini+m*60000)};
+    setPend([{...p, item}, ...l.slice(1)]); pendAdj=false;
+    send(item,p.label); return 'ok'; }
   // lo que espera en la cola del Mac (server.py) y la última subida diferida → una línea discreta
   function outboxLine(){ if(!obx) return '';
     if(obx.n){ const ss=obx.items.filter(i=>i.kind==='session'), nc=obx.items.length-ss.length, perm=obx.items.filter(i=>i.perm);
@@ -3634,8 +3661,10 @@ const Sprint=EMBED?{update(){}}:(function(){
     modeBox.hidden=!!(run||brk); adj.hidden=!!(run||brk||editing); edit.hidden=!editing||!!run||!!brk;
     const blockTag=x.every?` · BLOQUE ${((cyc.n-1)%x.every)+1} DE ${x.every}`:(cyc.n>1?` · BLOQUE ${cyc.n}`:'');
     { const pl=pendList(), lines=[];
-      if(pl.length){ const p=pl[0], m=Math.round((Date.parse(p.item.fin)-Date.parse(p.item.inicio))/60000);
-        lines.push(`Sin registrar: <b>${m} min</b> en ${esc(p.label)}${pl.length>1?` y ${pl.length-1} más`:''}. <button type="button" class="flink" data-a="retry">Reintentar</button> · <button type="button" class="flink" data-a="drop">Descartar</button>`); }
+      if(pl.length){ const p=pl[0], ini=Date.parse(p.item.inicio), fin=Date.parse(p.item.fin), m=Math.round((fin-ini)/60000);
+        lines.push(pendAdj
+          ?`Ajustar <b>${esc(p.label)}</b>: empezó ${dayHm(ini)}. Terminé a las <input type="time" class="fadjt" value="${hhmm(Math.min(fin,ini+36e5))}"> <button type="button" class="flink" data-a="adjok">Registrar</button> · <button type="button" class="flink" data-a="adjno">Cancelar</button>`
+          :`Sin registrar: <b>${durTxt(m)}</b> en ${esc(p.label)}${pl.length>1?` y ${pl.length-1} más`:''}<br>De ${dayHm(ini)} a ${dayHm(fin)}. <button type="button" class="flink" data-a="retry">Reintentar</button> · <button type="button" class="flink" data-a="adj">Ajustar hora de fin</button> · <button type="button" class="flink" data-a="drop">Descartar sesión</button>`); }
       const ol=outboxLine(); if(ol) lines.push(ol);
       const h=lines.join('<br>'); if(pendBox.innerHTML!==h) pendBox.innerHTML=h;
       pendBox.hidden=!h||busy; }
@@ -3710,7 +3739,7 @@ const Sprint=EMBED?{update(){}}:(function(){
       const moved=(j.moved||[]).map(k=>k==='etapa'?'la etapa':'la escena');
       const willMove=[prevEst.etapa==='wait'&&'la etapa', prevEst.escena==='wait'&&'la escena'].filter(Boolean);
       msg=j.local?`✓ Guardada en el Mac: <b>${mins} min</b> en ${esc(label)}. Sin internet: se sube sola a Notion en cuanto vuelva.`
-         :j.queued?`✓ Guardada: <b>${mins} min</b> en ${esc(label)}. Llega a Notion en la próxima actualización (≤30 min)${willMove.length?` y ${willMove.join(' y ')} pasará a En proceso`:''}.`
+         :j.queued?`✓ Guardada: <b>${mins} min</b> en ${esc(label)}. Llega a Notion en la próxima publicación de la Mac (≤15 min si está encendida)${willMove.length?` y ${willMove.join(' y ')} pasará a En proceso`:''}.`
                   :`✓ Registrada: <b>${mins} min</b> en ${esc(label)}.${moved.length?` ${cap(moved.join(' y '))} pasó a En proceso.`:''}${j.url?` <a href="${j.url}" target="_blank" rel="noopener">Ver</a>`:''}`;
       setTimeout(()=>{ if(typeof loadLive==='function') loadLive(false); },90000);   // el tablero la muestra al reconstruirse
     }catch(e){
@@ -3856,7 +3885,14 @@ const Sprint=EMBED?{update(){}}:(function(){
     if(b.dataset.a==='cretry'){ delete x.err; x.due=Date.now(); x.by=CLIENT; save(LSX,x); sendClose(); }
     else if(b.dataset.a==='cdrop'){ forgetClose(x); save(LSX,null); clsMsg='Cierre descartado: no se tocó Notion.'; refreshTargets(); paint(); } });
   pendBox.addEventListener('click',e=>{ const b=e.target.closest('[data-a]'); if(!b||busy) return; const l=pendList(); if(!l.length) return;
-    if(b.dataset.a==='retry') retryPend(); else { setPend(l.slice(1)); note='Registro pendiente descartado.'; paint(); } });
+    const a=b.dataset.a;
+    if(a==='retry') retryPend();
+    else if(a==='drop') dropPend();
+    else if(a==='adj'){ pendAdj=true; note=''; paint(); const t=pendBox.querySelector('.fadjt'); if(t) t.focus(); }
+    else if(a==='adjno'){ pendAdj=false; paint(); }
+    else if(a==='adjok'){ const t=pendBox.querySelector('.fadjt'); if(!t||!t.value) return;
+      const r=adjustPend(finFromHm(t.value,Date.parse(l[0].item.inicio)));
+      if(r==='too-long'||r==='too-short'){ note=r==='too-long'?'Con esa hora pasa de 8 horas: elige una más temprana.':'Con esa hora no llega ni a un minuto.'; paint(); } } });
   modeBox.addEventListener('click',e=>{ const b=e.target.closest('button'); if(!b) return;
     if(b.dataset.k==='custom'){ mode.k='custom'; save(LSM,mode); paintModes(); openEdit(); } else { editing=false; setMode(b.dataset.k); } });
   code.addEventListener('click',openEdit); adj.addEventListener('click',openEdit);
@@ -3899,6 +3935,9 @@ const Sprint=EMBED?{update(){}}:(function(){
         if(!ok) note='No se pudo actualizar desde Notion'+(loadErr?': '+loadErr:'. Intenta de nuevo.');
         paint(); return ok?'ok':'error'; }
       if(busy) return 'busy';
+      // aviso «sesión sin registrar» del popover: descartar (se archiva) o registrar con otra hora de fin (ms)
+      if(c==='pend-drop') return await dropPend()?'ok':'no-pend';
+      const pf=/^pend-fin:(\d+)$/.exec(c); if(pf) return adjustPend(+pf[1]);
       if(/^finish/.test(c)){ if(!run) return 'no-run';
         const want=c==='finish-etapa'?'etapa':c==='finish-escena'?'escena':null;
         run.cerrar=(want==='etapa'&&run.db&&run.stageId)||(want==='escena'&&run.db&&run.escena)?want:null;

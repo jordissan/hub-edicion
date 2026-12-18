@@ -16,7 +16,7 @@ apagada, detrás de login, **100% gratis**.
 ## Arquitectura
 
 ```
-GitHub Actions (workflow_dispatch del Mac tras cada sesión y cada 15 min + cron */30 de respaldo · TZ America/Mexico_City)
+Mac de Jordi (server.py por launchd: cada 15 min y ~20 s tras cada sesión · llaves en ~/.hub-cloudflare.env)
   publish.py → server.py extrae Notion → escribe data.json + summary.json en Cloudflare KV (namespace "hub")
   (+ archivo histórico: lee edicion:archive de KV, server.merge_archive lo actualiza con las
    bodas entregadas con horas trackeadas, y lo re-publica — viaja embebido en data.json como "archive".
@@ -28,7 +28,7 @@ Cloudflare Pages  (siempre encendido, gratis)
   functions/api/summary   → lee summary.json de KV   (lo usan los widgets)
   functions/api/session   → POST: registra un sprint como sesión en Notion
                             (directo con el secreto NOTION_TOKEN; si no, cola KV edicion:pending:<id>
-                             que publish.py vacía al inicio de cada corrida)
+                             que publish.py vacía al inicio de cada publicación)
   functions/api/close     → POST: al terminar un sprint, cierra su escena/etapa en Notion (🟢 + fecha fin)
                             (directo con NOTION_TOKEN; si no, cola KV edicion:pending-close:<id>)
   Cloudflare Access (PIN) → protege TODO; los widgets entran con un Service Token
@@ -36,14 +36,15 @@ Cloudflare Pages  (siempre encendido, gratis)
 iPhone / navegador → https://hub-edicion.pages.dev
 ```
 
-La Mac no participa: el extractor vive en GitHub Actions. (Existe una copia local en `/Users/jordi/HubEdicion/`
-con su `server.py` + launchd en el puerto 4599 — es **backup/dev** para probar con datos reales.)
+El extractor corre en la Mac (`~/HubEdicion/`, `server.py` + launchd en el puerto 4599), no en GitHub
+Actions: la cuenta se suspendió del 2 al 15-dic-2026 por usar Actions así (`docs/arquitectura.md` §11).
+Pages solo despliega el código desde GitHub con su integración «Connect to Git», que no es Actions.
 
 ## Archivos
 - `server.py` — extracción de Notion (mismo que el local). Devuelve el modelo del dashboard
   (incluye `archive`: stats compactas + curva `ghost` de bodas entregadas — el estado persistente vive en KV
-  `edicion:archive`; el `.archive.json` local que escribe en Actions es descartable).
-- `publish.py` — corre en Actions: lee `edicion:archive` de KV (`prev_archive`), llama
+  `edicion:archive`; el `.archive.json` local se une con el de KV y nunca se pierde nada).
+- `publish.py` — lo corre el `server.py` de la Mac (nunca Actions): lee `edicion:archive` de KV (`prev_archive`), llama
   `build_data(prev_archive=...)` + `build_summary` → escribe `edicion:data`, `edicion:summary`
   y `edicion:archive` a KV vía API REST.
 - `functions/api/edicion.js`, `functions/api/summary.js` — leen de KV (binding `HUB_KV`).
@@ -59,8 +60,6 @@ con su `server.py` + launchd en el puerto 4599 — es **backup/dev** para probar
   de la boda (botón `</>`). Sin datos ni clave; mismo tema que las tarjetas (general → `&tema=` → sistema,
   en vivo; cualquier valor que no sea light/dark cuenta como Auto) y sin scroll propio.
 - `docs/arquitectura.md` — referencia técnica completa (la copia `sync-cloud.sh`).
-- `.github/workflows/publish.yml` — cron + `workflow_dispatch`. Secretos: `NOTION_TOKEN`, `CF_API_TOKEN`,
-  `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`. Lleva `env: TZ: America/Mexico_City` (el runner es UTC).
 - `index.html`, `manifest.json`, `icon-*.png` — el sitio estático.
 - `fonts/*-latin-v1.woff2` — Archivo, Inter y JetBrains Mono (alfabeto latino, mismos archivos de Google Fonts,
   OFL), precargados desde `index.html`. Los copia `sync-cloud.sh`.
@@ -77,16 +76,16 @@ con su `server.py` + launchd en el puerto 4599 — es **backup/dev** para probar
   exponen nada nuevo.
 
 ## Cómo se actualizan los datos
-- **Cada 15 min con la Mac encendida:** el `server.py` local (launchd) corre `gh workflow run publish.yml`
-  si la última corrida empezó hace más de 12 min. Log: `/tmp/hub-edicion.err` (`[nube] …`). Apagar con
-  `HUB_CLOUD_PING=0`.
-- **Respaldo (Mac apagada):** el cron `*/30` de Actions. GitHub **no lo cumple**: retrasa o descarta los
-  `schedule` en horas de carga; medido sep-nov 2026, ~5 corridas/día (mediana ~4 h entre corridas).
-  GitHub pausa crons si el repo no tiene actividad en 60 días.
-- **Consumo** (peor caso 96 corridas/día, todo gratis): Actions ~190 min/día (repo público = sin tope);
-  Notion ~250 peticiones por corrida a 2,5/s (límite 3/s, sin cuota diaria); KV 288 escrituras/día de 1 000.
-  Tabla y fuentes en `docs/arquitectura.md` §10.
-- **A mano / ya:** `gh workflow run "Publicar dashboard" -R jordissan/hub-edicion` (o Actions → Run workflow).
+- **Con la Mac encendida:** el `server.py` local (launchd) corre `publish.py` cada 15 min (si la última
+  publicación fue hace más de 12 min) y ~20 s después de cada sesión o cierre, con las llaves de
+  `~/.hub-cloudflare.env`. Log: `/tmp/hub-edicion.err` (`[nube] …`). Apagar con `HUB_CLOUD_PING=0`.
+- **Con la Mac apagada o dormida:** la nube muestra los últimos datos publicados. Lo que se registre desde
+  el iPhone entra a Notion por Pages (o a la cola de KV) y aparece en la siguiente publicación de la Mac.
+- **Nunca con GitHub Actions** (ni cron ni `gh workflow run`): ver la regla 7 de `CLAUDE.md`.
+- **Consumo** (peor caso 96 publicaciones/día, todo gratis): Notion ~250 peticiones por publicación a 2,5/s
+  (límite 3/s, sin cuota diaria); KV 288 escrituras/día de 1 000. Tabla y fuentes en `docs/arquitectura.md` §10.
+- **A mano / ya:** reiniciar el server local (`launchctl kickstart -k gui/$(id -u)/com.jordi.hub-edicion`);
+  publica ~2 min después de arrancar.
 
 ## Cómo cambiar el dashboard (mantenimiento)
 **Se edita el LOCAL (`~/HubEdicion/`) y se porta aquí** — nunca al revés.
@@ -95,17 +94,18 @@ con su `server.py` + launchd en el puerto 4599 — es **backup/dev** para probar
    `mac/`, `widgets/` y `scripts/`. Luego pasa `privacidad.py revisar` por todo el repo (si encuentra algo
    privado, se detiene) y muestra el diff (no publica).
 3. `~/HubEdicion/sync-cloud.sh --publicar "mensaje"` → commit + push (**Cloudflare Pages despliega solo,
-   ~1-2 min**); si cambió `server.py`, además lanza el workflow para republicar KV y reinicia el server local.
-4. `publish.py`, `functions/`, `embed/`, `pendientes/` y `.github/workflows/` viven solo aquí: se editan directamente en `cloud/`.
+   ~1-2 min**); si cambió `server.py`, además reinicia el server local, que republica KV solo.
+4. `publish.py`, `functions/`, `embed/` y `pendientes/` viven solo aquí: se editan directamente en `cloud/`.
 
 `server.py` es **idéntico** al de la raíz (se copia tal cual). El deploy de Pages no se reporta a la API de
 GitHub: la verificación es visual (en el iPhone, matar la PWA y reabrir).
 
 ## Secretos y variables
-- **GitHub Actions** (Settings → Secrets): `NOTION_TOKEN`, `CF_API_TOKEN` (Workers KV Storage: Edit),
-  `CF_ACCOUNT_ID`, `CF_KV_NAMESPACE_ID`.
+- **GitHub:** ninguno (los de Actions se borraron en dic-2026).
+- **Mac:** `~/.hub-cloudflare.env` (`CF_API_TOKEN` con Workers KV Storage: Edit, `CF_ACCOUNT_ID`,
+  `CF_KV_NAMESPACE_ID`) y `~/.notion-dashboard-token`.
 - **Cloudflare Pages** (Settings → Variables and Secrets): `NOTION_TOKEN` **opcional** — con él, el sprint
-  registra al instante desde la nube; sin él, queda en cola KV y `publish.py` lo crea en la siguiente corrida.
+  registra al instante desde la nube; sin él, queda en cola KV y `publish.py` (en la Mac) lo crea en la siguiente publicación.
   Binding KV: `HUB_KV`.
 - **Cloudflare Pages**: `EMBED_SECRET` (texto largo al azar) — firma las claves de la tarjeta para Notion.
   Sin ella `/embed/data` responde 503. Cambiarla invalida todos los enlaces pegados.
@@ -141,8 +141,8 @@ conocidas) está en [`docs/arquitectura.md`](docs/arquitectura.md) — copia ver
 ---
 
 ## Setup original (referencia histórica — ya hecho)
-KV namespace `hub` → Pages "Connect to Git" (Framework None, output `/`) → binding `HUB_KV` → secretos en GitHub →
-Run workflow → Zero Trust Free → Access app self-hosted sobre `hub-edicion.pages.dev` (login PIN, sesión 1 mes,
+KV namespace `hub` → Pages "Connect to Git" (Framework None, output `/`) → binding `HUB_KV` → (hasta dic-2026:
+secretos en GitHub → Run workflow; hoy: `~/.hub-cloudflare.env` en la Mac) → Zero Trust Free → Access app self-hosted sobre `hub-edicion.pages.dev` (login PIN, sesión 1 mes,
 policy Allow email) → Service Token + policy Service Auth para los widgets.
 GOTCHA UI: para crear el proyecto Pages, en Workers&Pages → Create application → abajo "Looking to deploy Pages? Get started".
 
@@ -170,7 +170,7 @@ GOTCHA UI: para crear el proyecto Pages, en Workers&Pages → Create application
 - Fuentes desde el propio sitio, sin la hoja de Google que bloqueaba el primer pintado.
 - **(9-nov-2026)** Al volver a primer plano refresca siempre. El sello dice GUARDADO · hora (punto naranja)
   si lo pintado no es una lectura recién llegada. Si la sesión de Access caducó, la página se recarga sola
-  (antes se quedaba con datos viejos en silencio). El Mac pide una corrida en cuanto registras una sesión
+  (antes se quedaba con datos viejos en silencio). El Mac publica en cuanto registras una sesión
   (`cloud_ping_soon`). Detalle en `docs/arquitectura.md` (Boot y §10).
 - Medido en el Mac: datos reales en pantalla de ~240 ms a ~90 ms. Detalle en `docs/arquitectura.md` §10.
 

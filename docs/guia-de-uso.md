@@ -6,10 +6,9 @@ Tus métricas de edición de bodas, alimentadas desde Notion (workspace **Trabaj
 
 - **Local (Mac)** — `server.py` lee Notion en vivo en <http://localhost:4599>. Es la versión
   de trabajo y respaldo.
-- **Nube** — <https://hub-edicion.pages.dev>, funciona con la Mac apagada. Sus datos se
-  actualizan **en ~3 min tras cada sesión que registras** y cada 15 min mientras la Mac está
-  encendida (y, con la Mac apagada, cuando
-  GitHub corre su horario de respaldo: en la práctica cada pocas horas).
+- **Nube** — <https://hub-edicion.pages.dev>, se abre aunque la Mac esté apagada. Sus datos los
+  publica la Mac: **en ~3 min tras cada sesión que registras** y cada 15 min mientras está
+  encendida. Con la Mac apagada muestra los últimos datos publicados.
   Es la que usan el iPhone y su widget. Ver [`cloud/README.md`](../README.md).
 
 Al abrir, el tablero aparece al instante con **tu última lectura** (la guarda el propio
@@ -645,13 +644,13 @@ tablero a medias. Detalle en [`docs/arquitectura.md`](arquitectura.md) §3.
 ## Versión en la nube (acceso desde cualquier lugar)
 
 Además del modo local, hay una copia desplegada en **Cloudflare Pages**
-(<https://hub-edicion.pages.dev>) que funciona **con la Mac apagada**: GitHub Actions
-extrae Notion y publica a Cloudflare KV. Es la que usa el widget de iPhone.
-- **Cada 15 min** mientras la Mac está encendida: el servidor local le pide a GitHub una
-  actualización (si hubo una en los últimos 12 min, no pide otra).
-- **Con la Mac apagada**: queda el horario de GitHub ("cada 30 min"), que GitHub cumple mal
-  (en la práctica ~5 veces al día). Todo dentro de los planes gratuitos; números en
-  `docs/arquitectura.md` §10.
+(<https://hub-edicion.pages.dev>) que se abre **con la Mac apagada**. Es la que usa el widget de
+iPhone. Los datos los publica el servidor local de la Mac en Cloudflare KV (llaves en
+`~/.hub-cloudflare.env`):
+- **Cada 15 min** mientras la Mac está encendida, y ~20 s después de cada sesión o cierre.
+- **Con la Mac apagada o dormida**: la nube muestra los últimos datos publicados.
+- **GitHub Actions no se usa** para esto: la cuenta estuvo suspendida en dic-2026 por hacerlo
+  (`docs/arquitectura.md` §10 y §11). Todo dentro de los planes gratuitos.
 Detalles y mantenimiento en [`cloud/README.md`](../README.md).
 
 ## Archivos
@@ -676,6 +675,7 @@ Detalles y mantenimiento en [`cloud/README.md`](../README.md).
 | `start.command` | Doble clic para arrancar el servidor si no corre. |
 | `com.jordi.hub-edicion.plist` | Auto-arranque al iniciar sesión (launchd). |
 | `~/.notion-dashboard-token` | Tu token (fuera de esta carpeta, no se comparte). |
+| `~/.hub-cloudflare.env` | Llaves de Cloudflare KV para publicar la nube desde la Mac (fuera de esta carpeta, `chmod 600`). |
 
 ## Solución de problemas
 
@@ -688,8 +688,9 @@ Detalles y mantenimiento en [`cloud/README.md`](../README.md).
   de la nube. Tras terminar una sesión, el Mac avisa a la nube al momento y en ~3 min ya está;
   la app se refresca sola al volver a primer plano (no hace falta matarla).
 - **La nube no se actualiza cada 15 min** → mira `/tmp/hub-edicion.err` (líneas `[nube]`):
-  `pedida` = bien; `error: …` suele ser que `gh` perdió la sesión (`gh auth status`). Solo
-  funciona con la Mac encendida y el servidor local corriendo.
+  `publicado desde el Mac` = bien; `error local: …` suele ser falta de red, Notion lento o el
+  token de Cloudflare vencido (`~/.hub-cloudflare.env`); `ABORTADO` = la lectura de Notion vino
+  incompleta y no se tocó la nube. Solo funciona con la Mac encendida y el servidor local corriendo.
 - **Error de token / 401** → revisa el paso 2 (compartir la página con la integración) y
   que el token en `~/.notion-dashboard-token` sea correcto. Prueba con `--check`.
 - **No aparece una boda** → confirma en Notion que su *Tipo* = Boda. Si está **finalizada**
