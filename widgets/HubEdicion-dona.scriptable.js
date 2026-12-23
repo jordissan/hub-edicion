@@ -241,8 +241,13 @@ function drawCenter(ctx, p, cx, cy, D, sub) {
 // claro casi desaparecía). A todo color queda donde drawCenter() lo ponía: mismas letras, colores y
 // posición (el bloque va 2 pt abajo del centro, como en el dibujo).
 function nativeCenter(widget, p, ringImg) {
-  const D = 140, big = Math.round(D * 0.155), fs = Math.max(8.5, D * 0.05), LH = 1.194;   // alto de línea de SF Pro
-  const s = widget.addStack(); s.layoutVertically(); s.backgroundImage = ringImg;
+  const s = widget.addStack(); s.backgroundImage = ringImg;
+  centerInto(s, p, 140, "invertido");
+}
+// el bloque del centro (total + subtítulo) como texto nativo dentro de la pila `s` (la de la dona)
+function centerInto(s, p, D, sub) {
+  const big = Math.round(D * 0.155), fs = Math.max(8.5, D * 0.05), LH = 1.194;   // alto de línea de SF Pro
+  s.layoutVertically();
   // drawCenter: 1.ª línea arriba en cy − 0,78·big; 2.ª en cy + 0,5·big → el bloque queda bajo el centro
   s.addSpacer(); s.addSpacer(Math.max(0, fs * LH - 0.28 * big));
   const row = (str, font, color, gapTop) => {
@@ -252,11 +257,85 @@ function nativeCenter(widget, p, ringImg) {
     r.addSpacer();
   };
   row(fmtHM(p.total), Font.lightSystemFont(big), col(_P.txt), 0);
-  row("invertido", Font.systemFont(fs), col(_P.mut), Math.max(0, 1.28 * big - big * LH));
+  row(sub, Font.systemFont(fs), col(_P.mut), Math.max(0, 1.28 * big - big * LH));
   s.addSpacer();
 }
+
+// ── Mediano y grande con texto NATIVO (P7, 23-dic-2026) ─────────────
+// En la pantalla tintada con tema claro, el texto dentro de la imagen (total, cifras en $) salía tenue:
+// iOS pasa la imagen a blanco según lo claro de cada píxel y la tinta oscura casi desaparece. Como en el
+// pequeño, la imagen queda de fondo (dona, puntos, rayas) y TODO el texto va encima como texto nativo,
+// que iOS pinta en blanco. Las pilas tienen medidas fijas en las mismas coordenadas del dibujo (lienzo
+// 360 × 170 / 360 × 376), así a todo color cada texto cae donde lo ponía drawWidget().
+const NATIVE_FAMS = ["medium", "large"];
+function cellInto(parent, w, h, str, font, color, align) {
+  const c = parent.addStack(); c.size = new Size(Math.max(1, w), h); c.layoutHorizontally(); c.centerAlignContent();
+  if (align === "right" || align === "center") c.addSpacer();
+  const t = c.addText(str); t.font = font; t.textColor = color; t.lineLimit = 1; t.minimumScaleFactor = 0.6;
+  if (align !== "right") c.addSpacer();
+  return c;
+}
+function headerInto(root, p, W, x0, x1) {
+  const r = root.addStack(); r.size = new Size(W, 13); r.layoutHorizontally(); r.centerAlignContent();
+  r.addSpacer(x0 + 18);
+  cellInto(r, 156, 13, "HORAS Y $ POR ETAPA", Font.boldMonospacedSystemFont(9.5), col(_P.title), "left");
+  r.addSpacer(6);
+  cellInto(r, x1 - x0 - 180, 13, p.nm.toUpperCase(), Font.regularMonospacedSystemFont(8.5), col(_P.dim), "right");
+  r.addSpacer();
+}
+// misma geometría que drawLegend(): punto (en la imagen) · nombre · horas · $ · %
+function legendInto(col0, p, w, rowH, fs, short) {
+  const pctW = fs * 2.6, mxW = fs * 4.6, hW = fs * 3.9, gapC = fs * 0.5;
+  const mono = Font.regularMonospacedSystemFont(fs), bold = Font.boldMonospacedSystemFont(fs), tH = fs + 5;
+  p.fases.forEach(F => {
+    const r = col0.addStack(); r.size = new Size(w, rowH); r.layoutHorizontally(); r.centerAlignContent();
+    r.addSpacer(12);
+    const nameW = F.espera ? w - 12 : w - 12 - hW - gapC - mxW - gapC - pctW;
+    const nm = F.espera ? "Cambios · en espera" : (short ? PH_SHORT[F.k] : PH_NM[F.k]);
+    cellInto(r, nameW, tH, nm, mono, col(_P.mut), "left");
+    if (F.espera) return;
+    if (F.h === 0) { cellInto(r, hW, tH, "—", mono, col(_P.dim), "right"); r.addSpacer(); return; }
+    if (F.h == null) { r.addSpacer(); return; }
+    cellInto(r, hW, tH, fmtDur(F.h), mono, col(_P.dim), "right"); r.addSpacer(gapC);
+    cellInto(r, mxW, tH, fmtMXN(p.price * F.h / p.total), bold, col(_P.txt), "right"); r.addSpacer(gapC);
+    cellInto(r, pctW, tH, F.pct + "%", mono, col(_P.dim), "right");
+  });
+}
+function nativeLayout(widget, p, fam, img) {
+  const [W, H] = sizeOf(fam);
+  const root = widget.addStack(); root.layoutVertically(); root.size = new Size(W, H); root.backgroundImage = img;
+  if (fam === "medium") {                       // coordenadas de drawWidget(), rama "medium"
+    const x0 = 16, x1 = W - 16, D = 124, top = 34, lx = x0 + D + 18, rowH = 21, n = p.fases.length;
+    root.addSpacer(12); headerInto(root, p, W, x0, x1); root.addSpacer(top - 25);
+    const body = root.addStack(); body.size = new Size(W, D); body.layoutHorizontally();
+    body.addSpacer(x0);
+    const dn = body.addStack(); dn.size = new Size(D, D); centerInto(dn, p, D, "invertido");
+    body.addSpacer(lx - x0 - D);
+    const lg = body.addStack(); lg.size = new Size(x1 - lx, D); lg.layoutVertically();
+    lg.addSpacer(Math.max(0, D / 2 - n * rowH / 2));
+    legendInto(lg, p, x1 - lx, rowH, 8.5, true);
+    lg.addSpacer();
+    body.addSpacer();
+  } else {                                       // "large"
+    const x0 = 18, x1 = W - 18, rowH = 25, top = 36, bottom = H - 22, n = p.fases.length;
+    const D = Math.min(212, bottom - top - 14 - n * rowH);
+    const y0 = top + (bottom - top - (D + 14 + n * rowH)) / 2;
+    root.addSpacer(14); headerInto(root, p, W, x0, x1); root.addSpacer(Math.max(0, y0 - 27));
+    const dr = root.addStack(); dr.size = new Size(W, D); dr.layoutHorizontally();
+    dr.addSpacer();
+    const dn = dr.addStack(); dn.size = new Size(D, D); centerInto(dn, p, D, "tiempo exacto invertido");
+    dr.addSpacer();
+    root.addSpacer(14);
+    const lr = root.addStack(); lr.size = new Size(W, n * rowH); lr.layoutHorizontally();
+    lr.addSpacer(x0);
+    const lg = lr.addStack(); lg.size = new Size(x1 - x0, n * rowH); lg.layoutVertically();
+    legendInto(lg, p, x1 - x0, rowH, 10, false);
+    lr.addSpacer();
+  }
+  root.addSpacer();
+}
 // la leyenda por fase: punto · nombre · horas · $ · %   (como .dlr bajo la dona)
-function drawLegend(ctx, p, x, y, w, rowH, fs, short) {
+function drawLegend(ctx, p, x, y, w, rowH, fs, short, nat) {
   p.fases.forEach((F, i) => {
     const ry = y + i * rowH, cy = ry + rowH / 2, tH = fs + 5, ty = cy - tH / 2;
     const c = F.espera ? col(_P.ph.cam, .55) : col(_P.ph[F.k]);
@@ -264,6 +343,7 @@ function drawLegend(ctx, p, x, y, w, rowH, fs, short) {
     const pctW = fs * 2.6, mxW = fs * 4.6, hW = fs * 3.9, gapC = fs * 0.5;
     const xP = x + w - pctW, xM = xP - gapC - mxW, xH = xM - gapC - hW;
     const nm = F.espera ? "Cambios · en espera" : (short ? PH_SHORT[F.k] : PH_NM[F.k]);
+    if (nat) { if (i < p.fases.length - 1) { ctx.setFillColor(col(_P.hair, _P.hairA)); ctx.fillRect(new Rect(x, ry + rowH - 0.5, w, 0.5)); } return; }
     text(ctx, nm, x + 12, ty, (F.espera ? x + w : xH) - x - 12, tH, Font.regularMonospacedSystemFont(fs), col(_P.mut), "left");
     if (F.h === 0) text(ctx, "—", xH, ty, hW, tH, Font.regularMonospacedSystemFont(fs), col(_P.dim), "right");   // fase sin empezar
     else if (F.h != null) {
@@ -275,8 +355,9 @@ function drawLegend(ctx, p, x, y, w, rowH, fs, short) {
   });
 }
 // cabecera: título en mono como la tarjeta + la boda a la derecha
-function drawHeader(ctx, p, x0, x1, y) {
+function drawHeader(ctx, p, x0, x1, y, nat) {
   ringIcon(ctx, x0 + 6, y + 6.5, col(_P.ph.doc));
+  if (nat) return;
   text(ctx, "HORAS Y $ POR ETAPA", x0 + 18, y, 170, 13, Font.boldMonospacedSystemFont(9.5), col(_P.title), "left");
   text(ctx, p.nm.toUpperCase(), x0 + 180, y + 0.5, x1 - x0 - 180, 13, Font.regularMonospacedSystemFont(8.5), col(_P.dim), "right");
 }
@@ -348,7 +429,7 @@ function sizeOf(fam) {
   return [360, 376];
 }
 
-function drawWidget(d, p, fam) {
+function drawWidget(d, p, fam, nat) {
   const ctx = new DrawContext();
   const [W, H] = sizeOf(fam);
   ctx.size = new Size(W, H); ctx.opaque = false; ctx.respectScreenScale = true;
@@ -359,12 +440,12 @@ function drawWidget(d, p, fam) {
     if (d.stale) dot(ctx, W - 9, 9, 2.5, col(_P.warn));   // punto naranja = dato guardado
   } else if (fam === "medium") {                   // dona a la izquierda + leyenda a la derecha
     const x0 = 16, x1 = W - 16;
-    drawHeader(ctx, p, x0, x1, 12);
+    drawHeader(ctx, p, x0, x1, 12, nat);
     const D = 124, cx = x0 + D / 2, cy = 34 + D / 2;
     drawDonut(ctx, p, cx, cy, D);
-    drawCenter(ctx, p, cx, cy, D, "invertido");
+    if (!nat) drawCenter(ctx, p, cx, cy, D, "invertido");
     const lx = x0 + D + 18, rowH = 21, n = p.fases.length, ly = cy - n * rowH / 2;
-    drawLegend(ctx, p, lx, ly, x1 - lx, rowH, 8.5, true);
+    drawLegend(ctx, p, lx, ly, x1 - lx, rowH, 8.5, true, nat);
     drawStamp(ctx, d, lx, H - 20, x1 - lx, "right");
   } else if (isXL(fam) && !XL_WIDE) {   // extra grande vertical: dona + fases arriba, Etapas abajo
     const x0 = 16, x1 = W - 16;
@@ -393,16 +474,16 @@ function drawWidget(d, p, fam) {
     drawStamp(ctx, d, x0, H - 18, x1 - x0, "right");
   } else {                                         // grande: dona + lista completa
     const x0 = 18, x1 = W - 18;
-    drawHeader(ctx, p, x0, x1, 14);
+    drawHeader(ctx, p, x0, x1, 14, nat);
     // la dona crece hasta llenar lo que deja la lista (3 fases → más grande; 5 → más chica)
     const rowH = 25, top = 36, bottom = H - 22, n = p.fases.length;
     const D = Math.min(212, bottom - top - 14 - n * rowH);
     const block = D + 14 + n * rowH, y0 = top + (bottom - top - block) / 2;
     const cx = W / 2, cy = y0 + D / 2;
     drawDonut(ctx, p, cx, cy, D);
-    drawCenter(ctx, p, cx, cy, D, "tiempo exacto invertido");
+    if (!nat) drawCenter(ctx, p, cx, cy, D, "tiempo exacto invertido");
     const ly = y0 + D + 14;
-    drawLegend(ctx, p, x0, ly, x1 - x0, rowH, 10, false);
+    drawLegend(ctx, p, x0, ly, x1 - x0, rowH, 10, false, nat);
     drawStamp(ctx, d, x0, H - 20, x1 - x0, "right");
   }
   return ctx.getImage();
@@ -487,6 +568,7 @@ if (!data) {
     widget.backgroundColor = new Color(_P.bg);
     widget.backgroundImage = drawBackground(W, H);
     if (fam === "small") nativeCenter(widget, p, drawWidget(data, p, fam));
+    else if (NATIVE_FAMS.includes(fam)) nativeLayout(widget, p, fam, drawWidget(data, p, fam, true));
     else {
       const wi = widget.addImage(drawWidget(data, p, fam));
       wi.applyFittingContentMode();

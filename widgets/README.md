@@ -207,8 +207,12 @@ misma llave que el de barras; la copia del repo trae los textos de ejemplo `PEGA
     «Dark Mode» pasó los widgets a oscuro. Ahora la pista oscura es luz al 10 % (`#d7d7f6`), con el mismo gris
     a todo color (máx. 28/255 por el grano que se transparenta). Captura: `../docs/propuestas/widget-donas-tintado-oscuro-2026-11-19.png`.
     **Regla:** todo lo que va en la imagen de la dona pequeña debe ser casi transparente si no es el trazo.
-  - **Pendiente:** en mediano y grande con tema claro, el total del centro y las cifras en $ siguen tenues en el
-    modo tintado. Siguen dentro de la imagen; pasarlos a texto nativo pide rehacer la maquetación.
+  - **Mediano y grande (23-dic-2026, P7):** ya no hay texto dentro de la imagen. La imagen queda de fondo
+    de una pila de medidas fijas (360 × 170 / 360 × 376) con la dona, los puntos y las rayas; encima, en
+    las mismas coordenadas, van como texto nativo el título, la boda, el total del centro y la leyenda
+    (nombre · horas · $ · %): `nativeLayout()`, `centerInto()`, `legendInto()`. Así en el modo tintado se
+    leen en blanco. El extra grande sigue todo en imagen. Respaldo:
+    `../docs/historico/Hub Edición · Donas.icloud.pre-texto-nativo.2026-12-23.js`.
   Antes y después: `../docs/propuestas/widget-donas-tintado-pequeno-2026-11-19.png` y `…-mediano-…png`.
   Respaldo (llaves sustituidas): `../docs/historico/Hub Edición · Donas.icloud.pre-modo-tintado.2026-11-19.js`.
 - **Probarlo sin iPhone:** simulador de Scriptable en node (graba las operaciones de `DrawContext`) + pintor

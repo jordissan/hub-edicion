@@ -1,6 +1,6 @@
 # P7 · Cabos sueltos al cerrar la conversación vieja del Hub
 
-- **Estado:** Por hacer
+- **Estado:** Hecho
 - **Dónde se ejecuta:** Mac + iPhone (cada punto dice dónde)
 - **Creado:** 2026-11-27, desde la Mac
 - **Resumen:** lo que quedó abierto en la conversación y las sesiones del Hub de Edición
@@ -31,3 +31,11 @@
 - 2026-11-27: creado al cerrar la conversación vieja del Hub. Lo durable (criterios de diseño, lo
   descartado, trampas al probar, cómo se cuentan los días) pasó a `docs/diseno.md` y
   `docs/arquitectura.md`.
+- 2026-12-18: Jordi aprueba lo recomendado (1, 2, 3 y 5) y descartar S1.
+- 2026-12-18: (1) EMBED_SECRET rotado en la Mac y en Pages (redesplegado); las 6 tarjetas de bodas pegadas
+  en Notion se actualizaron por la API, sin volver a pegarlas. Las de `/embed/plantilla` no llevan clave.
+- 2026-12-23: (3) el titular y los indicadores se pliegan con «Horas acumuladas» y (5) archivo de proyectos
+  no-boda (`projectArchive`): publicados en e345f17.
+- 2026-12-23: (2) widget Donas mediano y grande con todo el texto nativo (`nativeLayout`); instalado en iCloud.
+  (4) S1 descartado; M6 y (6) quedan como revisión de Jordi en el iPhone (fila «Espera a Jordi» en la
+  Bitácora de Notion), junto con ver el widget en tintado claro. Hecho.
