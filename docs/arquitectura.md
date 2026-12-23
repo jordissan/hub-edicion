@@ -80,6 +80,10 @@
     "hours": 4.2, "sessions": 3,
     "sessionLog": [{ "name", "inicio", "min", "tipo", "ronda", "escena": null }]
   }],
+  "projectArchive": [{                    // proyectos TERMINADOS con horas (persistente, 18-dic-2026)
+    "id", "name", "client", "hours", "sessions", "projectStart", "projectEnd", "archivedAt",
+    "sessionLog": [{ "inicio", "min" }]   // solo lo que hace falta para Hoy / Tu ritmo / widgets
+  }],
   "archive": [{                           // bodas entregadas con horas (persistente)
     "id",                                 // ID de la página de Notion = la llave (20-nov-2026)
     "aka": ["…"],                         // nombres anteriores (si se corrigió el título en Notion)
@@ -110,7 +114,7 @@ stageProgress, stageHours, scene}, weddings[{name, icon, progress, done, live, w
 | `notion()` | Cliente HTTP: **throttle** 0,40 s entre peticiones (Notion ≈ 3 req/s) + **backoff** ante 429/5xx (6 intentos: 2-4-8-16-30 s, respeta `Retry-After`). Una extracción ≈ 200 peticiones ≈ 2 min. |
 | `discover_wedding_pages()` | Páginas `Tipo = Boda` de la DB "Trabajo". Deja fuera las **finalizadas sin sesiones en 45 días** (`RECENT_DONE_DAYS`; la actividad sale de `lastActivity`/`lastEnd` del archivo previo o del fin de *Fecha*, y solo a falta de ambos de `last_edited_time`, para que una edición masiva en Notion no las regrese al tablero; "finalizada" = `DONE_STATUSES`, comparado en Python para que renombrar la opción en Notion no rompa la consulta). Si la consulta falla → `FALLBACK_WEDDING_PAGES` y `degraded: true`. |
 | `build_wedding()` | Busca la sub-DB "Tracking de Edición" → etapas → dentro de cada etapa, sub-DBs de **escenas** (título "Escena…") y de **sesiones**. **Música (DCT)** (o «Selección musical (DCT)») nunca lleva escenas (`_etapa_sin_escenas`, 2-dic-2026): se trabaja como Setup, solo sesiones Edición/Gestión y *Finalizar la etapa*; su tabla «Selección musical» (columna «Momento») es la lista de canciones que lee musicar, y se ignora aunque una boda vieja aún diga «Escena». Sin tracking: DB "Sesiones" directa = etapa "Correcciones". Parsea por **tipo** de propiedad y sin acentos (conviven "Sesión"/"Sesion"). |
-| `discover_project_pages()` / `build_project()` | **Otros proyectos** (`Tipo = Proyecto`): sin terminar, o finalizados con *Fecha* en ≤45 días (los ~50 viejos ni se abren). De su página solo se leen las DBs con Inicio y Fin (Sesiones); "Total" y "Panel de Control" se ignoran. Sin DB de Sesiones → no sale. Van en `projects`, **aparte de `weddings`**: el front los suma solo a Hoy/Tu ritmo (`sess`), al sprint y a la tarjeta Otros proyectos; `_all_sessions` (widgets) también. |
+| `discover_project_pages()` / `build_project()` | **Otros proyectos** (`Tipo = Proyecto`): sin terminar, o finalizados con *Fecha* en ≤45 días (los ~50 viejos ni se abren). De su página solo se leen las DBs con Inicio y Fin (Sesiones); "Total" y "Panel de Control" se ignoran. Sin DB de Sesiones → no sale. Van en `projects`, **aparte de `weddings`**: el front los suma solo a Hoy/Tu ritmo (`sess`), al sprint y a la tarjeta Otros proyectos; `_all_sessions` (widgets) también. **Archivo de proyectos (18-dic-2026, P7):** `merge_project_archive()` guarda los terminados con horas en `.archive-projects.json` (por ID, solo crece; al publicar se une con el `projectArchive` de KV) y viaja como `projectArchive`: el front (`deriveModel`) y `_all_sessions` suman los que ya salieron de `projects`, así sus horas siguen en Hoy y Tu ritmo. |
 | `total_db_ok()` | Antes de ligar una sesión a la fila Edición/Gestión, comprueba que la DB "Tiempo total" tenga una relación de vuelta a ESA tabla de Sesiones. Una tabla Sesiones copiada de otra boda conserva su columna Total apuntando a la boda original (pasó con el primer proyecto freelance, copiado de la etapa Cambios de una boda). Igual en `functions/api/session.js` (`totalDbOk`). |
 | `is_session_log_db()` | Una DB es de sesiones solo si tiene fechas **Inicio y Fin**. ⚠️ "Tiempo total" también titula su columna "Sesión". |
 | `adopt_archive_ids()` | **Identidad por ID de página** (20-nov-2026). Las entradas viejas sin `id` lo toman de la página con su mismo nombre o, si se renombró, de la única página sin entrada con el mismo inicio de proyecto (el fin, que se mueve, solo desempata). Si el título cambia en Notion, la entrada toma el nombre nuevo y guarda el viejo en `aka`. Dos entradas con el mismo ID se quedan en una. No corre en modo degradado. |
@@ -366,6 +370,11 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
 - **Clave:** `k = HMAC-SHA256(EMBED_SECRET, "embed:"+boda)` en hex, 20 caracteres (`boda=todo` para las tarjetas del tablero); `/api/embed-link` la da
   (nube: `functions/api/embed-link.js`; Mac: `server.py` `embed_link()` con `.embed-secret` o la variable
   `EMBED_SECRET`; mismo valor en los dos lados o los enlaces del Mac no abrirán).
+  **Rotada el 18-dic-2026** (P7): clave nueva en `.embed-secret` y en Pages (variable cifrada; se aplica
+  al redesplegar: reintento del último despliegue de producción). Las tarjetas pegadas en Notion se
+  actualizaron por la API (PATCH del bloque `embed` con la clave nueva); las de `/embed/plantilla` no
+  llevan clave. Cómo repetirlo: generar clave → Pages → redesplegar → `.embed-secret` → reiniciar el server →
+  buscar los bloques `embed` con `hub-edicion` en las páginas de bodas y del Hub y cambiarles la `k`.
 - **Botón `</>`** (`.cardbtn.embbtn[data-embed="donut"]`, solo dashboard): clic delegado → `embLink(card, boda)`
   (cacheado) → portapapeles con `ClipboardItem` + promesa (Safari exige copiar dentro del clic) → `toast()`
   (`.htoast`). Fallo → `prompt` con el enlace. Para otra tarjeta: botón con `data-embed="<tarjeta>"` +
@@ -684,7 +693,7 @@ Todo respeta `prefers-reduced-motion`. Animaciones solo con transform/opacity.
 | KV | `edicion:pending:<id>` | sprint en cola (sin `NOTION_TOKEN` en Pages) |
 | KV | `edicion:done:<id>` | resultado de un sprint ya registrado (dedup, 24 h) |
 | KV | `edicion:pending-close:<id>` · `edicion:closed:<id>` | cierre de escena/etapa en cola · ya aplicado (dedup, 24 h) |
-| Mac | `.cache.json` · `.archive.json` | caché local · archivo histórico local |
+| Mac | `.cache.json` · `.archive.json` · `.archive-projects.json` | caché local · archivo histórico local · archivo de proyectos no-boda |
 | Mac | `.sprint-state.json` | sprint compartido dashboard ⇄ ventana flotante (`{rev, data}`) |
 | Mac | `.outbox.json` | cola de envíos a Notion guardados sin internet (`{items, sent}`, §5.2); se vacía sola |
 | Navegador | `scTheme` | tema del dashboard: `light` · `''` (oscuro) · sin clave = Auto (sigue al sistema) |

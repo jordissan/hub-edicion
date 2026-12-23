@@ -1489,6 +1489,20 @@ html.race-open .racecard:not(.rbusy) .rbody-clip{overflow:visible}
   .rtog,.rtog::after,.rchev,.rbody,html.race-open .rbody,.rbody-clip,html.race-open .rbody-clip{transition:none}
   html:not(.race-open) .rsum:not(:empty){animation:none}
 }
+/* El titular y los indicadores de arriba (.htop) se pliegan con la tarjeta (P7, 18-dic-2026): la sección
+   es una rejilla de dos filas (titular · tarjeta) y la del titular va de 0fr a 1fr con el mismo ritmo
+   que el cuerpo. Sin envoltorio nuevo, así el «reveal» sigue tomando los hijos de .htop. .hbusy =
+   moviéndose: recorta el titular; quieta y abierta, nada se recorta (sombras y brillos completos). */
+html:not(.embed):not(.mini) .hero{display:grid;grid-template-columns:minmax(0,1fr);grid-template-rows:0fr auto;
+  transition:grid-template-rows .28s var(--ease)}
+html.race-open:not(.embed):not(.mini) .hero{grid-template-rows:1fr auto;transition:grid-template-rows .4s var(--ease)}
+html:not(.embed):not(.mini) .hero .htop{min-height:0;overflow:hidden;visibility:hidden;opacity:0;
+  transition:opacity .16s ease,visibility 0s linear .28s}
+html.race-open:not(.embed):not(.mini) .hero .htop{visibility:visible;opacity:1;transition:opacity .28s ease .05s,visibility 0s}
+html.race-open .hero:not(.hbusy) .htop{overflow:visible}
+html:not(.race-open) .hero .racecard{margin-top:0}
+.hero .racecard{transition:margin-top .28s var(--ease)}
+@media (prefers-reduced-motion:reduce){ .hero,.hero .htop,.hero .racecard{transition:none!important} }
 </style>
 </head>
 <body>
@@ -2049,7 +2063,9 @@ window.SNAPSHOT_DATA = {"generatedAt":"2026-11-09T22:13:42","today":"2026-11-09"
       }
     // otros proyectos (no bodas, P.projects): su tiempo es trabajo real → cuenta en Hoy y Tu
     // ritmo (Jordi, 12-nov). NADA más los ve: carrera, historial, tarifa y Proyectos son de bodas.
-    const others = P.projects || [];
+    // + los ya terminados que salieron del tablero (P.projectArchive, solo sus sesiones; P7, 18-dic)
+    const pjOn = new Set((P.projects||[]).map(p=>p.id).filter(Boolean));
+    const others = [...(P.projects || []), ...(P.projectArchive || []).filter(a=>a.id && !pjOn.has(a.id))];
     for (const pj of others) for (const x of (pj.sessionLog||[])){
       if (!x.inicio) continue;
       sess.push({ date:x.inicio.slice(0,10), min:x.min||0, hour:+x.inicio.slice(11,13), corr:false });
@@ -4247,6 +4263,7 @@ document.addEventListener('toggle',e=>{ const d=e.target;
 
 /* ================= Horas acumuladas: la tarjeta se abre y se cierra =================
    Cerrada si no hay nada guardado; recuerda la última elección en este aparato (hubRaceOpen).
+   Con ella se pliegan también el titular y los indicadores de arriba (.htop; CSS al final de la hoja).
    Al abrir, el trazo se vuelve a dibujar. El estado inicial lo pone el <head> (html.race-open). */
 (function(){ const btn=document.getElementById('raceTog'), card=btn&&btn.closest('.racecard'); if(!card||EMBED) return;
   const root=document.documentElement; let t=0;
@@ -4254,11 +4271,12 @@ document.addEventListener('toggle',e=>{ const d=e.target;
   btn.addEventListener('click',()=>{ const open=!root.classList.contains('race-open');
     clearTimeout(t); hideTip();
     try{ localStorage.setItem('hubRaceOpen',open?'1':'0'); }catch(e){}
-    if(!reduced){ card.classList.add('rbusy'); if(open){ window.__resetRace?.(); card.classList.add('rpre'); void card.offsetWidth; } }
+    const hero=card.closest('.hero');
+    if(!reduced){ card.classList.add('rbusy'); hero?.classList.add('hbusy'); if(open){ window.__resetRace?.(); card.classList.add('rpre'); void card.offsetWidth; } }
     root.classList.toggle('race-open',open); btn.setAttribute('aria-expanded',open);
     if(reduced) return;
     if(open){ card.classList.remove('rpre'); window.__playRace?.(); }
-    t=setTimeout(()=>card.classList.remove('rbusy'),open?1250:320); });
+    t=setTimeout(()=>{ card.classList.remove('rbusy'); hero?.classList.remove('hbusy'); },open?1250:320); });
 })();
 
 /* ================= boot: últimos datos guardados → fetch vivo ================= */

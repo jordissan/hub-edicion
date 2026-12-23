@@ -1010,6 +1010,58 @@ def build_project(page):
     return proj if proj["sessionDb"] else None
 
 
+# ── Archivo de proyectos que no son bodas (P7, 18-dic-2026) ─────────────────────
+# Un proyecto terminado sale del tablero a los RECENT_DONE_DAYS y con él se iban sus horas de
+# Hoy y Tu ritmo. Como el archivo de bodas, cada extracción guarda de los proyectos TERMINADOS
+# con horas lo mínimo para seguir contándolas (fecha-hora de inicio y minutos de cada sesión),
+# por ID de página. Solo crece; viaja en el payload como "projectArchive" y el front y los
+# widgets suman las entradas que ya no están en "projects". Nada más (carrera, tarifa,
+# historial) lo ve.
+PROJECT_ARCHIVE_FILE = os.path.join(HERE, ".archive-projects.json")
+
+
+def load_project_archive():
+    try:
+        with open(PROJECT_ARCHIVE_FILE, "r") as f:
+            arc = json.load(f)
+        return arc if isinstance(arc, list) else []
+    except Exception:
+        return []
+
+
+def merge_project_archive(prev, projects):
+    by = {e.get("id"): dict(e) for e in prev if isinstance(e, dict) and e.get("id")}
+    today = datetime.date.today().isoformat()
+    for pj in projects:
+        status = (pj.get("status") or "").strip().lower()
+        if status not in DONE_STATUSES or not pj.get("id") or not (pj.get("hours") or 0) > 0:
+            continue
+        old = by.get(pj["id"]) or {}
+        by[pj["id"]] = {
+            "id": pj["id"], "name": pj.get("name"), "client": pj.get("client"),
+            "hours": pj.get("hours"), "sessions": pj.get("sessions"),
+            "projectStart": pj.get("projectStart"), "projectEnd": pj.get("projectEnd"),
+            "archivedAt": old.get("archivedAt") or today,
+            "sessionLog": [{"inicio": x.get("inicio"), "min": x.get("min") or 0}
+                           for x in pj.get("sessionLog") or [] if x.get("inicio")],
+        }
+    return sorted(by.values(), key=lambda e: e.get("projectEnd") or e.get("archivedAt") or "")
+
+
+def union_project_archive(primary, extra):
+    """Como union_archive: suma de `extra` lo que le falte a `primary` (por ID). Nunca quita."""
+    out = [e for e in (primary or []) if isinstance(e, dict) and e.get("id")]
+    have = {e["id"] for e in out}
+    out += [e for e in (extra or []) if isinstance(e, dict) and e.get("id") and e["id"] not in have]
+    return out
+
+
+def archived_projects_off_board(data):
+    """Entradas del archivo de proyectos que ya no están en el tablero (para sumar sus horas)."""
+    on = {_norm_pid(p.get("id")) for p in (data or {}).get("projects", []) if p.get("id")}
+    return [e for e in (data or {}).get("projectArchive", []) if _norm_pid(e.get("id")) not in on]
+
+
 def build_projects():
     out = []
     for p in discover_project_pages():
@@ -1328,7 +1380,7 @@ def union_archive(primary, extra):
     return out
 
 
-def build_data(prev_archive=None):
+def build_data(prev_archive=None, prev_project_archive=None):
     # Local: el archivo del disco. Nube (publish.py): el de KV, MÁS lo que tenga el disco y a
     # KV le falte (en el Mac, publish.py usa este server.py y su .archive.json; en Actions no
     # hay archivo local con datos). Así ninguno de los dos puede vaciar al otro.
@@ -1347,6 +1399,15 @@ def build_data(prev_archive=None):
     if not DISCOVERY_DEGRADED[0]:
         sync_archive_entregables(archive)
     save_archive(archive)
+    projects = build_projects()
+    # archivo de proyectos: como el de bodas (disco en local; KV + disco al publicar desde el Mac)
+    pprev = load_project_archive() if prev_project_archive is None else \
+        union_project_archive(prev_project_archive, load_project_archive())
+    project_archive = merge_project_archive(pprev, projects)
+    try:
+        _write_json_atomic(PROJECT_ARCHIVE_FILE, project_archive)
+    except Exception as e:
+        sys.stderr.write("[archivo] no se pudo guardar %s: %s\n" % (PROJECT_ARCHIVE_FILE, e))
     now = datetime.datetime.now()
     return {
         "generatedAt": now.isoformat(timespec="seconds"),
@@ -1354,7 +1415,8 @@ def build_data(prev_archive=None):
         "live": True,
         "degraded": DISCOVERY_DEGRADED[0],   # True = solo las bodas de respaldo; no publicar
         "weddings": weddings,
-        "projects": build_projects(),   # otros proyectos (no bodas): ver build_project
+        "projects": projects,           # otros proyectos (no bodas): ver build_project
+        "projectArchive": project_archive,   # proyectos terminados (solo sus sesiones): ver merge_project_archive
         "archive": archive,
         "priceDefault": PRICE_DEFAULT,   # de .hub-config.json / HUB_PRICE_DEFAULT (no va en el código)
     }
@@ -1420,6 +1482,7 @@ def _all_sessions(data):
     """Todas las sesiones del día a día: bodas + otros proyectos (cuentan para la meta)."""
     logs = [s.get("sessionLog") or [] for w in data.get("weddings", []) for s in w.get("stages", [])]
     logs += [p.get("sessionLog") or [] for p in data.get("projects", [])]
+    logs += [p.get("sessionLog") or [] for p in archived_projects_off_board(data)]
     out = []
     for log in logs:
         for x in log:

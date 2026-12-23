@@ -40,7 +40,8 @@
   táctil de 44 px.
 - La ventana flotante del sprint se ve igual que la tarjeta de Hoy (mismo vidrio y espaciado).
 - Lo que se consulta poco va plegado (por ejemplo «Horas acumuladas», que recuerda la
-  elección en cada aparato).
+  elección en cada aparato). Desde el 18-dic-2026 el titular y los indicadores de arriba
+  («Contra tu fantasma») se pliegan con ella: cerrada, la Carrera es un solo renglón.
 
 ## Cómo trabajar el diseño con Jordi
 

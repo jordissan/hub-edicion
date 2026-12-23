@@ -72,6 +72,17 @@ def prev_archive():
     return []
 
 
+def prev_project_archive():
+    """Archivo previo de proyectos que no son bodas (server.py, merge_project_archive): el
+    'projectArchive' del data.json anterior en KV. Se une con el del disco del Mac."""
+    try:
+        raw = kv_get("edicion:data")
+        arc = json.loads(raw).get("projectArchive") if raw else None
+        return arc if isinstance(arc, list) else []
+    except Exception:
+        return []
+
+
 def kv_delete(key):
     url = f"{BASE}/accounts/{ACCOUNT}/storage/kv/namespaces/{NS}/values/{key}"
     req = urllib.request.Request(url, method="DELETE", headers={"Authorization": f"Bearer {CF_TOKEN}"})
@@ -132,7 +143,7 @@ def drain_pending():
 
 def main():
     drain_pending()
-    data = server.build_data(prev_archive=prev_archive())
+    data = server.build_data(prev_archive=prev_archive(), prev_project_archive=prev_project_archive())
     # Si la consulta a Notion falló, build_data devuelve solo las 2 bodas de respaldo
     # con pinta de payload sano. Publicarlo borraría el tablero bueno de KV en silencio
     # (ya pasó con el 400 del Status renombrado). Mejor salir con error: el run se marca
