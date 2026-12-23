@@ -1,6 +1,6 @@
 # P10 · Retirar GitHub Actions del refresco de datos
 
-- **Estado:** En curso
+- **Estado:** Hecho
 - **Dónde se ejecuta:** Mac (+ GitHub, Notion y Cloudflare para los tokens)
 - **Creado:** 2026-12-18, desde la Mac
 - **Resumen:** GitHub suspendió la cuenta del 2 al 15-dic-2026 por usar Actions como extractor
@@ -27,3 +27,5 @@ Decisión de Jordi (18-dic): **opción A** (quitar el workflow del todo, sin CI)
 ## Registro
 - 2026-12-18: creado. Pasos 1-5 hechos en la Mac, sin publicar.
 - 2026-12-18: pasos 1-7 y 9 hechos. Publicado 1531dc2; 7 secretos borrados; la Mac publicó en KV a las 13:20 con el server nuevo; Registro de Notion al día. Falta el paso 8 (rotar tokens, lo hace Jordi).
+- 2026-12-18: paso 8, Notion: token nuevo (el viejo se revoca solo el 25-dic). Guardado en `~/.notion-dashboard-token`; la Mac publicó con él a las 18:08. En Pages no había `NOTION_TOKEN`.
+- 2026-12-23: paso 8, Cloudflare: Jordi borró el token «hub-edicion-kv» (el que vivía en GitHub). Queda «Hub nube KV», el de la Mac: verificado activo y con acceso a KV. Hecho.
